@@ -10,15 +10,16 @@ Expo ships breaking changes every SDK release. APIs you remember are likely rena
 
 ## Commands
 
-Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
+This project uses **Yarn 4** (`packageManager` in `package.json`). Enable Corepack (`corepack enable`) so the pinned Yarn version is used. Do not add `package-lock.json` or switch managers.
 
 ```bash
-npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
-npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
-npx expo-doctor             # diagnose dependency and config issues
-npx expo install --fix      # fix incompatible package versions
+yarn install
+yarn expo install <package>  # ALWAYS use instead of yarn add — resolves SDK-compatible versions
+yarn expo start              # start the dev server
+yarn expo lint               # lint
+yarn tsc --noEmit            # typecheck
+yarn expo-doctor             # diagnose dependency and config issues
+yarn expo install --fix    # fix incompatible package versions
 ```
 
 Run lint and typecheck before declaring any task done.
@@ -31,7 +32,7 @@ Run lint and typecheck before declaring any task done.
 
 ## Building with EAS
 
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
+Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `yarn dlx eas-cli <command>` (or `yarn eas-cli` if installed); substitute that for bare `eas` in docs examples. For Expo Build with Yarn 4, set `"corepack": true` in the EAS build profile.
 Docs: https://docs.expo.dev/eas/index.md
 
 ## Argent
@@ -41,5 +42,5 @@ For run, debug, and UI checks on a simulator/emulator: load Argent skills first 
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
+- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `yarn expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
