@@ -25,7 +25,7 @@ const ACTIVITY = [
 ] as const;
 
 export default function Index() {
-  const [count, setCount] = useState(0);
+  const [depth, setDepth] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
 
   return (
@@ -78,15 +78,17 @@ export default function Index() {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Counter</Text>
+          <Text style={styles.sectionTitle}>Depth</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Increment counter"
-            onPress={() => setCount((value) => value + 1)}
+            accessibilityLabel="Depth increment"
+            onPress={() => setDepth((value) => value + 1)}
             style={styles.counterButton}
           >
-            <Text style={styles.counterValue}>{count}</Text>
-            <Text style={styles.counterHint}>Tap to increment</Text>
+            <Text style={styles.counterValue} accessibilityLabel="Depth value">
+              {depth}
+            </Text>
+            <Text style={styles.counterHint}>Tap to go deeper</Text>
           </Pressable>
         </View>
 
