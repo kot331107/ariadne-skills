@@ -23,7 +23,7 @@ const SHORTCUTS = [
 const ACTIVITY = [
   { id: '1', title: 'Welcome to Ariadne', body: 'Fixture app for skill and UI testing.' },
   { id: '2', title: 'Simulator check', body: 'Verify iOS and Android both render this screen.' },
-  { id: '3', title: 'Argent flow', body: 'Tap shortcuts and the counter to exercise gestures.' },
+  { id: '3', title: 'Argent flow', body: 'Tap shortcuts and Depth increment to exercise gestures.' },
 ] as const;
 
 export default function Index() {
