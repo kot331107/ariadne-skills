@@ -9,6 +9,8 @@ import {
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { advanceDepth } from '../lib/depth';
+
 const logo = require('../../assets/images/ariadne-skills.jpg');
 
 const SHORTCUTS = [
@@ -82,7 +84,7 @@ export default function Index() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Depth increment"
-            onPress={() => setDepth((value) => value + 1)}
+            onPress={() => setDepth((value) => advanceDepth(value))}
             style={styles.counterButton}
           >
             <Text style={styles.counterValue} accessibilityLabel="Depth value">
