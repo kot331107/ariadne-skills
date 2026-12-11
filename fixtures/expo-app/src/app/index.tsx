@@ -24,6 +24,7 @@ const ACTIVITY = [
   { id: '1', title: 'Welcome to Ariadne', body: 'Fixture app for skill and UI testing.' },
   { id: '2', title: 'Simulator check', body: 'Verify iOS and Android both render this screen.' },
   { id: '3', title: 'Argent flow', body: 'Tap shortcuts and Depth increment to exercise gestures.' },
+  { id: '4', title: 'Depth checks', body: 'Use Depth increment when validating interaction flows.' },
 ] as const;
 
 export default function Index() {
@@ -45,7 +46,7 @@ export default function Index() {
           />
           <Text style={styles.eyebrow}>Fixture app</Text>
           <Text style={styles.subtitle}>
-            Sample content for Expo Go UI checks on simulator and emulator.
+            Sample desktop content for Expo Go checks on simulator and emulator.
           </Text>
         </View>
 
