@@ -1,21 +1,223 @@
-import { Text, View, StyleSheet } from 'react-native';
+import { useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Image } from 'expo-image';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+const logo = require('../../assets/images/ariadne-skills.jpg');
+
+const SHORTCUTS = [
+  { id: 'inbox', title: 'Inbox', detail: '12 unread', color: '#3B82F6' },
+  { id: 'calendar', title: 'Calendar', detail: '3 today', color: '#22C55E' },
+  { id: 'notes', title: 'Notes', detail: 'Drafts', color: '#F59E0B' },
+  { id: 'settings', title: 'Settings', detail: 'Profile', color: '#A855F7' },
+] as const;
+
+const ACTIVITY = [
+  { id: '1', title: 'Welcome to Ariadne', body: 'Fixture app for skill and UI testing.' },
+  { id: '2', title: 'Simulator check', body: 'Verify iOS and Android both render this screen.' },
+  { id: '3', title: 'Argent flow', body: 'Tap shortcuts and the counter to exercise gestures.' },
+] as const;
 
 export default function Index() {
+  const [count, setCount] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.text}>Home screen</Text>
-    </View>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        accessibilityLabel="Home desktop"
+      >
+        <View style={styles.header} accessibilityLabel="Ariadne Skills header">
+          <Image
+            source={logo}
+            style={styles.logo}
+            contentFit="cover"
+            accessibilityLabel="Ariadne Skills logo"
+          />
+          <Text style={styles.eyebrow}>Fixture app</Text>
+          <Text style={styles.subtitle}>
+            Sample content for Expo Go UI checks on simulator and emulator.
+          </Text>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Shortcuts</Text>
+          <View style={styles.grid}>
+            {SHORTCUTS.map((item) => {
+              const isSelected = selected === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.title} shortcut`}
+                  accessibilityState={{ selected: isSelected }}
+                  onPress={() => setSelected(item.id)}
+                  style={[
+                    styles.tile,
+                    { borderColor: item.color },
+                    isSelected && { backgroundColor: `${item.color}33` },
+                  ]}
+                >
+                  <View style={[styles.dot, { backgroundColor: item.color }]} />
+                  <Text style={styles.tileTitle}>{item.title}</Text>
+                  <Text style={styles.tileDetail}>{item.detail}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Text style={styles.selection} accessibilityLabel="Selected shortcut">
+            Selected: {selected ?? 'none'}
+          </Text>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Counter</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Increment counter"
+            onPress={() => setCount((value) => value + 1)}
+            style={styles.counterButton}
+          >
+            <Text style={styles.counterValue}>{count}</Text>
+            <Text style={styles.counterHint}>Tap to increment</Text>
+          </Pressable>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Activity</Text>
+          {ACTIVITY.map((item) => (
+            <View
+              key={item.id}
+              style={styles.card}
+              accessibilityLabel={`${item.title}. ${item.body}`}
+            >
+              <Text style={styles.cardTitle}>{item.title}</Text>
+              <Text style={styles.cardBody}>{item.body}</Text>
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safe: {
     flex: 1,
-    backgroundColor: '#25292e',
+    backgroundColor: '#111827',
+  },
+  content: {
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+    gap: 28,
+  },
+  header: {
+    gap: 8,
+    paddingTop: 8,
+  },
+  logo: {
+    width: '100%',
+    aspectRatio: 2,
+    borderRadius: 16,
+    marginBottom: 8,
+    backgroundColor: '#0B0F14',
+  },
+  eyebrow: {
+    color: '#93C5FD',
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  subtitle: {
+    color: '#9CA3AF',
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  section: {
+    gap: 12,
+  },
+  sectionTitle: {
+    color: '#E5E7EB',
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  tile: {
+    width: '47%',
+    flexGrow: 1,
+    minWidth: 140,
+    borderRadius: 14,
+    borderWidth: 1,
+    backgroundColor: '#1F2937',
+    padding: 14,
+    gap: 6,
+  },
+  dot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginBottom: 4,
+  },
+  tileTitle: {
+    color: '#F3F4F6',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  tileDetail: {
+    color: '#9CA3AF',
+    fontSize: 13,
+  },
+  selection: {
+    color: '#D1D5DB',
+    fontSize: 14,
+  },
+  counterButton: {
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#1F2937',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#374151',
+    paddingVertical: 20,
+    gap: 4,
   },
-  text: {
-    color: '#fff',
+  counterValue: {
+    color: '#F9FAFB',
+    fontSize: 40,
+    fontWeight: '700',
+  },
+  counterHint: {
+    color: '#9CA3AF',
+    fontSize: 13,
+  },
+  card: {
+    backgroundColor: '#1F2937',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#374151',
+    padding: 14,
+    gap: 4,
+  },
+  cardTitle: {
+    color: '#F3F4F6',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  cardBody: {
+    color: '#9CA3AF',
+    fontSize: 14,
+    lineHeight: 20,
   },
 });

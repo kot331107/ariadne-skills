@@ -1,6 +1,8 @@
-# Welcome to your Expo app 👋
+# Ariadne Skills — Expo fixture
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+![Ariadne Skills](assets/images/ariadne-skills.jpg)
+
+Expo test application for [ariadne-skills](../..). Built with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 
 ## Get started
 
