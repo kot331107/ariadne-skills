@@ -92,7 +92,7 @@ export default function Index() {
             <Text style={styles.counterValue} accessibilityLabel="Depth value">
               {depth}
             </Text>
-            <Text style={styles.counterHint}>Tap to go deeper</Text>
+            <Text style={styles.counterHint}>Tap Depth to go deeper</Text>
           </Pressable>
         </View>
 
