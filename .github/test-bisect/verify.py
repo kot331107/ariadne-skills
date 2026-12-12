@@ -435,7 +435,7 @@ def write_summary(
     overall_ok: bool,
 ) -> None:
     lines = [
-        "### mobile-bisect",
+        "### test-bisect",
         "",
         "- Platform: Expo Go on Android",
         f"- Argent counter check: {'pass' if argent_ok else 'fail'} ({argent_detail})",
@@ -449,9 +449,9 @@ def write_summary(
 
 
 def main() -> int:
-    trace_path = Path(os.environ["MOBILE_BISECT_TRACE"])
-    culprit_path = Path(os.environ["MOBILE_BISECT_CULPRIT_FILE"])
-    expected = (os.environ.get("MOBILE_BISECT_EXPECTED_SHA") or "").strip().lower()
+    trace_path = Path(os.environ["TEST_BISECT_TRACE"])
+    culprit_path = Path(os.environ["TEST_BISECT_CULPRIT_FILE"])
+    expected = (os.environ.get("TEST_BISECT_EXPECTED_SHA") or "").strip().lower()
     summary_path = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
 
     argent_ok, argent_detail = parse_trace(trace_path)
@@ -459,7 +459,7 @@ def main() -> int:
 
     sha_ok = False
     if not expected:
-        print("MOBILE_BISECT_EXPECTED_SHA is not set", file=sys.stderr)
+        print("TEST_BISECT_EXPECTED_SHA is not set", file=sys.stderr)
     elif reported is None:
         print(reported_detail, file=sys.stderr)
     elif reported != expected:
