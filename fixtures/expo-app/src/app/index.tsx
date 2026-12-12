@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   section: {
-    gap: 12,
+    gap: 14,
   },
   sectionTitle: {
     color: '#E5E7EB',
