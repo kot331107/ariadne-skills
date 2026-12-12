@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
     width: '47%',
     flexGrow: 1,
     minWidth: 140,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     backgroundColor: '#1F2937',
     padding: 14,
