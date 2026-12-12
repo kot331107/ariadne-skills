@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1F2937',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#374151',
+    borderColor: '#4B5563',
     padding: 14,
     gap: 4,
   },
