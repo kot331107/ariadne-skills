@@ -1,0 +1,488 @@
+#!/usr/bin/env python3
+"""Verify Gemini stream-json shows Argent exercised and checked the Depth counter."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+# Tools that can execute the counter interaction (not record-only / read-only).
+TAP_MARKERS = (
+    "gesture-tap",
+    "button",
+)
+SEQUENCE_MARKERS = ("run-sequence",)
+EXECUTE_MARKERS = ("e2e-execute",)
+
+# Tools whose results can expose a UI tree / labels before a coordinate tap.
+TREE_MARKERS = (
+    "describe",
+    "screenshot",
+    "await-ui-element",
+    "gesture-tap",
+    "run-sequence",
+    "e2e-execute",
+)
+
+# Recording helpers: not executions, but they capture flow contents for later e2e-execute.
+FLOW_RECORD_MARKERS = (
+    "e2e-add-step",
+    "e2e-start-recording",
+    "e2e-finish-recording",
+    "e2e-add-echo",
+    "e2e-add-script",
+    "e2e-set-vars",
+)
+
+# Tools that can observe Depth value after an interaction.
+OBSERVE_MARKERS = (
+    "describe",
+    "screenshot",
+    "await-ui-element",
+    "gesture-tap",
+    "run-sequence",
+    "e2e-execute",
+)
+
+INCREMENT_LABEL = "Depth increment"
+VALUE_LABEL = "Depth value"
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+# Argent describe lines: button "Depth increment" (x,y,w,h) tap=(tx,ty)
+ELEMENT_LINE_RE = re.compile(
+    rf'(?P<line>[^\n]*{re.escape(INCREMENT_LABEL)}[^\n]*)',
+)
+FRAME_RE = re.compile(
+    r"\((?P<x>-?\d+(?:\.\d+)?),(?P<y>-?\d+(?:\.\d+)?),"
+    r"(?P<w>-?\d+(?:\.\d+)?),(?P<h>-?\d+(?:\.\d+)?)\)"
+)
+TAP_POINT_RE = re.compile(
+    r"tap=\((?P<x>-?\d+(?:\.\d+)?),(?P<y>-?\d+(?:\.\d+)?)\)"
+)
+# Also accept the looser frame=[x,y,w,h] form used in some dumps/tests.
+FRAME_BRACKET_RE = re.compile(
+    r"frame=\[(?P<x>-?\d+(?:\.\d+)?),\s*(?P<y>-?\d+(?:\.\d+)?),"
+    r"\s*(?P<w>-?\d+(?:\.\d+)?),\s*(?P<h>-?\d+(?:\.\d+)?)\]"
+)
+POINT_EPS = 0.02
+
+
+def _dump(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, default=str)
+    except TypeError:
+        return str(value)
+
+
+def _collect_text_blocks(value: object, out: list[str]) -> None:
+    """Pull human text out of MCP payloads without JSON-escaping newlines."""
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped[:1] in "{[":
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError:
+                out.append(value)
+                return
+            _collect_text_blocks(parsed, out)
+            return
+        out.append(value)
+        return
+    if isinstance(value, list):
+        for item in value:
+            _collect_text_blocks(item, out)
+        return
+    if isinstance(value, dict):
+        # Prefer explicit text blocks (MCP content[].text) so newlines stay real.
+        if isinstance(value.get("text"), str):
+            out.append(value["text"])
+        content = value.get("content")
+        if content is not None:
+            _collect_text_blocks(content, out)
+        for key in ("output", "description", "message", "result", "toolResult"):
+            if key in value and key != "text":
+                _collect_text_blocks(value.get(key), out)
+        return
+
+
+def extract_tool_result_text(value: object) -> str:
+    """
+    Flatten a tool_result payload to plain text with real newlines.
+
+    Structured MCP results often look like {"content":[{"type":"text","text":"...\\n..."}]}.
+    JSON-serializing that turns newlines into literal \\n and collapses the tree onto one
+    line, so frame parsing would bind Depth increment to the first control's frame.
+    """
+    blocks: list[str] = []
+    _collect_text_blocks(value, blocks)
+    if blocks:
+        return "\n".join(blocks)
+    return _dump(value)
+
+
+def matches_any(name: str, markers: tuple[str, ...]) -> bool:
+    lowered = name.lower()
+    return any(marker in lowered for marker in markers)
+
+
+def blob_has(blob: str, label: str) -> bool:
+    return label in blob
+
+
+def _as_float(value: object) -> float | None:
+    try:
+        if value is None or isinstance(value, bool):
+            return None
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def extract_tap_point(params: object) -> tuple[float, float] | None:
+    """Return (x, y) from gesture-tap style params, including nested run-sequence steps."""
+    if not isinstance(params, dict):
+        return None
+    x = _as_float(params.get("x"))
+    y = _as_float(params.get("y"))
+    if x is not None and y is not None:
+        return x, y
+
+    # run-sequence: look for a nested gesture-tap step.
+    steps = params.get("steps") or params.get("actions") or params.get("sequence")
+    if isinstance(steps, list):
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            step_name = str(step.get("tool") or step.get("name") or step.get("command") or "")
+            step_args = step.get("args") or step.get("parameters") or step
+            if matches_any(step_name, TAP_MARKERS) or (
+                "x" in step_args and "y" in step_args
+            ):
+                point = extract_tap_point(step_args)
+                if point is not None:
+                    return point
+    return None
+
+
+def params_target_increment(params: object) -> bool:
+    """True when params explicitly select Depth increment (not bare coordinates)."""
+    blob = _dump(params)
+    if not blob_has(blob, INCREMENT_LABEL):
+        return False
+    # Coordinate-only payloads sometimes echo nearby labels in unrelated fields;
+    # require a selector-like mention, not only a free-floating label next to x/y.
+    if isinstance(params, dict):
+        for key in ("text", "label", "name", "selector", "accessibilityLabel"):
+            if key in params and blob_has(_dump(params.get(key)), INCREMENT_LABEL):
+                return True
+        selector = params.get("selector")
+        if isinstance(selector, dict) and blob_has(_dump(selector), INCREMENT_LABEL):
+            return True
+    return blob_has(blob, INCREMENT_LABEL) and extract_tap_point(params) is None
+
+
+class IncrementTarget:
+    __slots__ = ("x", "y", "w", "h", "tap_x", "tap_y")
+
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        tap_x: float | None = None,
+        tap_y: float | None = None,
+    ) -> None:
+        self.x = x
+        self.y = y
+        self.w = w
+        self.h = h
+        self.tap_x = tap_x
+        self.tap_y = tap_y
+
+    def contains(self, px: float, py: float) -> bool:
+        if (
+            self.tap_x is not None
+            and self.tap_y is not None
+            and abs(px - self.tap_x) <= POINT_EPS
+            and abs(py - self.tap_y) <= POINT_EPS
+        ):
+            return True
+        return (
+            self.x - POINT_EPS <= px <= self.x + self.w + POINT_EPS
+            and self.y - POINT_EPS <= py <= self.y + self.h + POINT_EPS
+        )
+
+
+def parse_increment_targets(blob: str) -> list[IncrementTarget]:
+    targets: list[IncrementTarget] = []
+    for match in ELEMENT_LINE_RE.finditer(blob):
+        line = match.group("line")
+        frame = FRAME_RE.search(line) or FRAME_BRACKET_RE.search(line)
+        if frame is None:
+            continue
+        x, y, w, h = (float(frame.group(k)) for k in ("x", "y", "w", "h"))
+        tap = TAP_POINT_RE.search(line)
+        tap_x = float(tap.group("x")) if tap else None
+        tap_y = float(tap.group("y")) if tap else None
+        targets.append(IncrementTarget(x, y, w, h, tap_x, tap_y))
+    return targets
+
+
+def flow_identity(params: object, result_blob: str = "") -> str | None:
+    """Normalize e2e flow identity from name or path."""
+    if isinstance(params, dict):
+        name = params.get("name")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+        for key in ("e2e_test_path", "e2e_test_file", "path", "savedTo"):
+            raw = params.get(key)
+            if isinstance(raw, str) and raw.strip():
+                return Path(raw.strip()).stem
+    # Results from start/finish recording often include savedTo / e2eTestFile.
+    for key in ("savedTo", "e2eTestFile", "path", "e2e_test_path"):
+        match = re.search(rf'"{key}"\s*:\s*"([^"]+)"', result_blob)
+        if match:
+            return Path(match.group(1)).stem
+    match = re.search(r"\.argent/(?:e2e|flows)/([^/\"\s]+)\.ya?ml", result_blob)
+    if match:
+        return match.group(1)
+    return None
+
+
+def parse_args_field(params: object) -> object:
+    """e2e-add-step passes tool args as a JSON string under args."""
+    if not isinstance(params, dict):
+        return None
+    raw = params.get("args")
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return raw
+    if isinstance(raw, dict):
+        return raw
+    return None
+
+
+def step_targets_increment(params: object, result_blob: str, targets: list[IncrementTarget]) -> bool:
+    """Whether a recorded e2e-add-step is about Depth increment."""
+    if blob_has(_dump(params), INCREMENT_LABEL) or blob_has(result_blob, INCREMENT_LABEL):
+        return True
+    args = parse_args_field(params)
+    if params_target_increment(args):
+        return True
+    point = extract_tap_point(args) if args is not None else None
+    if point is not None and any(t.contains(*point) for t in targets):
+        return True
+    command = ""
+    if isinstance(params, dict):
+        command = str(params.get("command") or "")
+    if matches_any(command, TAP_MARKERS) and point is not None:
+        return any(t.contains(*point) for t in targets)
+    return False
+
+
+def parse_trace(path: Path) -> tuple[bool, str]:
+    if not path.is_file():
+        return False, f"missing Gemini trace: {path}"
+
+    pending: dict[str, dict[str, Any]] = {}
+    increment_targets: list[IncrementTarget] = []
+    increment_flows: set[str] = set()
+    interacted = False
+    observed_after = False
+    interact_detail = "no successful Argent execution of Depth increment"
+    observe_detail = "no successful Argent check of Depth value after the interaction"
+
+    for lineno, raw in enumerate(path.read_text(errors="replace").splitlines(), start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict):
+            continue
+
+        etype = event.get("type")
+        if etype == "tool_use":
+            tool_id = str(
+                event.get("tool_id")
+                or event.get("id")
+                or event.get("tool_use_id")
+                or f"line-{lineno}"
+            )
+            name = str(event.get("tool_name") or event.get("name") or "")
+            params = event.get("parameters")
+            if params is None:
+                params = event.get("input")
+            if params is None:
+                params = event.get("args")
+            pending[tool_id] = {"name": name, "params": params}
+            continue
+
+        if etype != "tool_result":
+            continue
+
+        tool_id = str(
+            event.get("tool_id") or event.get("tool_use_id") or event.get("id") or ""
+        )
+        call = pending.pop(tool_id, None) if tool_id else None
+        if call is None:
+            continue
+
+        status = str(event.get("status") or "").lower()
+        failed = bool(event.get("is_error")) or status in ("error", "failed", "failure")
+        if failed:
+            continue
+
+        name = call["name"]
+        params = call["params"]
+        params_blob = _dump(params)
+        output = event.get("output")
+        if output is None:
+            output = event.get("content")
+        # Keep newlines from content[].text; do not JSON-escape the tree into one line.
+        result_blob = extract_tool_result_text(output)
+        combined = f"{params_blob}\n{result_blob}"
+
+        # Refresh Depth increment hit-targets from the latest UI tree dump.
+        if matches_any(name, TREE_MARKERS):
+            found = parse_increment_targets(result_blob)
+            if not found:
+                found = parse_increment_targets(combined)
+            if found:
+                increment_targets = found
+
+        # Bind Depth increment steps to a specific recorded flow identity.
+        if matches_any(name, FLOW_RECORD_MARKERS):
+            identity = flow_identity(params, result_blob)
+            if identity and (
+                matches_any(name, ("e2e-add-step",))
+                and step_targets_increment(params, result_blob, increment_targets)
+            ):
+                increment_flows.add(identity)
+            # start/finish alone do not mark the flow; steps do.
+
+        # Direct taps / sequences aimed at the control.
+        if matches_any(name, TAP_MARKERS + SEQUENCE_MARKERS):
+            if params_target_increment(params):
+                interacted = True
+                interact_detail = f"executed {name!r} targeting {INCREMENT_LABEL}"
+            else:
+                point = extract_tap_point(params)
+                if point is not None and any(t.contains(*point) for t in increment_targets):
+                    interacted = True
+                    interact_detail = (
+                        f"executed {name!r} at {point[0]:.3f},{point[1]:.3f} "
+                        f"inside {INCREMENT_LABEL} frame"
+                    )
+
+        # Replay only counts when it is the same flow that recorded Depth increment steps.
+        if matches_any(name, EXECUTE_MARKERS):
+            identity = flow_identity(params, result_blob)
+            if identity and identity in increment_flows:
+                interacted = True
+                interact_detail = f"executed flow {identity!r} that recorded {INCREMENT_LABEL}"
+            elif params_target_increment(params):
+                interacted = True
+                interact_detail = f"executed {name!r} targeting {INCREMENT_LABEL}"
+
+        # Observation counts only after a correlated execution.
+        if (
+            interacted
+            and matches_any(name, OBSERVE_MARKERS)
+            and blob_has(combined, VALUE_LABEL)
+        ):
+            observed_after = True
+            observe_detail = f"checked {VALUE_LABEL} via {name!r} after the interaction"
+
+    if interacted and observed_after:
+        return True, f"{interact_detail}; {observe_detail}"
+    if not interacted and not observed_after:
+        return False, f"{interact_detail}; {observe_detail}"
+    if not interacted:
+        return False, interact_detail
+    return False, observe_detail
+
+
+def read_reported_sha(path: Path) -> tuple[str | None, str]:
+    if not path.is_file():
+        return None, f"missing culprit file: {path}"
+    text = path.read_text().strip()
+    if not SHA_RE.fullmatch(text):
+        return None, f"culprit file is not a 40-char lowercase SHA: {text!r}"
+    return text, "ok"
+
+
+def write_summary(
+    summary_path: Path,
+    *,
+    argent_ok: bool,
+    argent_detail: str,
+    reported: str | None,
+    overall_ok: bool,
+) -> None:
+    lines = [
+        "### mobile-bisect",
+        "",
+        "- Platform: Expo Go on Android",
+        f"- Argent counter check: {'pass' if argent_ok else 'fail'} ({argent_detail})",
+        f"- Reported SHA: `{reported}`" if reported else "- Reported SHA: _(missing)_",
+        f"- Result: {'pass' if overall_ok else 'fail'}",
+        "",
+    ]
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    with summary_path.open("a", encoding="utf-8") as handle:
+        handle.write("\n".join(lines))
+
+
+def main() -> int:
+    trace_path = Path(os.environ["MOBILE_BISECT_TRACE"])
+    culprit_path = Path(os.environ["MOBILE_BISECT_CULPRIT_FILE"])
+    expected = (os.environ.get("MOBILE_BISECT_EXPECTED_SHA") or "").strip().lower()
+    summary_path = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
+
+    argent_ok, argent_detail = parse_trace(trace_path)
+    reported, reported_detail = read_reported_sha(culprit_path)
+
+    sha_ok = False
+    if not expected:
+        print("MOBILE_BISECT_EXPECTED_SHA is not set", file=sys.stderr)
+    elif reported is None:
+        print(reported_detail, file=sys.stderr)
+    elif reported != expected:
+        print(f"reported SHA {reported} does not match expected", file=sys.stderr)
+    else:
+        sha_ok = True
+        print(f"reported SHA matches: {reported}")
+
+    if not argent_ok:
+        print(f"Argent trace check failed: {argent_detail}", file=sys.stderr)
+    else:
+        print(f"Argent trace check passed: {argent_detail}")
+
+    overall_ok = argent_ok and sha_ok
+    write_summary(
+        summary_path,
+        argent_ok=argent_ok,
+        argent_detail=argent_detail,
+        reported=reported,
+        overall_ok=overall_ok,
+    )
+    return 0 if overall_ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
