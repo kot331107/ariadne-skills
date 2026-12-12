@@ -77,7 +77,7 @@ export default function Index() {
             })}
           </View>
           <Text style={styles.selection} accessibilityLabel="Selected shortcut">
-            Selected: {selected ?? 'none'}
+            Selected shortcut: {selected ?? 'none'}
           </Text>
         </View>
 
