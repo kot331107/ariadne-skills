@@ -25,6 +25,7 @@ const ACTIVITY = [
   { id: '2', title: 'Simulator check', body: 'Verify iOS and Android both render this screen.' },
   { id: '3', title: 'Argent flow', body: 'Tap shortcuts and Depth increment to exercise gestures.' },
   { id: '4', title: 'Depth checks', body: 'Use Depth increment when validating interaction flows.' },
+  { id: '5', title: 'Shortcut taps', body: 'Select Inbox or Calendar to confirm tile selection state.' },
 ] as const;
 
 export default function Index() {
