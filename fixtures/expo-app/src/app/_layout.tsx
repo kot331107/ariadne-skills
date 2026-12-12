@@ -7,7 +7,7 @@ export default function RootLayout() {
       <StatusBar style="light" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: '#111827' },
+          headerStyle: { backgroundColor: '#0F172A' },
           headerTintColor: '#F9FAFB',
           headerShadowVisible: false,
           contentStyle: { backgroundColor: '#111827' },
