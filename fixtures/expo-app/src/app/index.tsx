@@ -14,7 +14,7 @@ import { advanceDepth } from '../lib/depth';
 const logo = require('../../assets/images/ariadne-skills.jpg');
 
 const SHORTCUTS = [
-  { id: 'inbox', title: 'Inbox', detail: '8 unread', color: '#3B82F6' },
+  { id: 'inbox', title: 'Inbox', detail: '8 unread', color: '#2563EB' },
   { id: 'calendar', title: 'Calendar', detail: '2 today', color: '#22C55E' },
   { id: 'notes', title: 'Notes', detail: '3 drafts', color: '#F59E0B' },
   { id: 'settings', title: 'Settings', detail: 'Account', color: '#A855F7' },
