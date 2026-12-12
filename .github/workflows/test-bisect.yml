@@ -1,0 +1,202 @@
+name: test-bisect
+
+on:
+  issue_comment:
+    types: [created]
+
+# Do not set a workflow-level cancel group. Ordinary PR comments must not cancel
+# an active bisect. The cancel group lives on the gated `bisect` job only.
+
+jobs:
+  acknowledge:
+    if: >
+      github.event.issue.pull_request &&
+      contains(github.event.comment.body, '@test-bisect')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: read
+    outputs:
+      head_sha: ${{ steps.pr.outputs.sha }}
+    steps:
+      - name: Require repository write access
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const username = context.payload.comment.user.login;
+            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              username,
+            });
+            const permission = data.permission;
+            core.info(`Commenter ${username} has permission: ${permission}`);
+            if (!['admin', 'maintain', 'write'].includes(permission)) {
+              core.setFailed(
+                `@test-bisect is limited to collaborators with write access (got ${permission}).`
+              );
+            }
+
+      - name: Resolve PR head
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PR_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${{ github.event.issue.number }}")
+          HEAD_SHA=$(printf '%s' "$PR_JSON" | jq -r .head.sha)
+          HEAD_REPO=$(printf '%s' "$PR_JSON" | jq -r .head.repo.full_name)
+          echo "sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+          echo "head_repo=${HEAD_REPO}" >> "$GITHUB_OUTPUT"
+          echo "PR head ${HEAD_SHA} from ${HEAD_REPO}"
+
+      - name: Reject fork PRs
+        if: steps.pr.outputs.head_repo != github.repository
+        run: |
+          echo "Fork PRs are not supported for test-bisect (secrets stay on the base repo)."
+          exit 1
+
+      - name: React with eyes
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.reactions.createForIssueComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: context.payload.comment.id,
+              content: 'eyes',
+            });
+
+  bisect:
+    needs: acknowledge
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: test-bisect-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    env:
+      BAD_TIP: 246366bc4593cb21984f2be6a3855426f05808bc
+      GEMINI_MODEL: gemini-3.5-flash-lite
+      EXPO_GO_VERSION: "58.0.5"
+
+    steps:
+      # issue_comment runs the workflow from the default branch. Load the harness from
+      # that workflow commit so open PRs that still have .github/mobile-bisect/ work.
+      - name: Checkout CI harness (workflow commit)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: harness
+
+      - name: Checkout skill at PR head SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.acknowledge.outputs.head_sha }}
+          path: pr
+
+      - name: Checkout fixture history at known-bad tip
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BAD_TIP }}
+          fetch-depth: 0
+          path: fixture
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack (Yarn 4)
+        run: corepack enable
+
+      - name: Install Gemini CLI and Argent
+        run: |
+          npm install --global @google/gemini-cli@latest @swmansion/argent@latest
+          gemini --version
+          argent --version
+
+      - name: Download Expo Go APK (SDK 58)
+        run: |
+          mkdir -p "${RUNNER_TEMP}/expo-go"
+          curl -fsSL \
+            "https://github.com/expo/expo-go-releases/releases/download/Expo-Go-${EXPO_GO_VERSION}/Expo-Go-${EXPO_GO_VERSION}.apk" \
+            -o "${RUNNER_TEMP}/expo-go/Expo-Go.apk"
+          test -s "${RUNNER_TEMP}/expo-go/Expo-Go.apk"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Prepare agent paths
+        id: paths
+        run: |
+          HARNESS="${GITHUB_WORKSPACE}/harness/.github/test-bisect"
+          test -d "$HARNESS"
+          test -f "$HARNESS/run-agent.sh"
+          test -f "$HARNESS/verify.py"
+          test -f "$HARNESS/prompt-expo-go.md"
+          echo "skill_dir=${GITHUB_WORKSPACE}/pr/skills/search-first-bad-commit" >> "$GITHUB_OUTPUT"
+          echo "fixture_root=${GITHUB_WORKSPACE}/fixture" >> "$GITHUB_OUTPUT"
+          echo "culprit_file=${RUNNER_TEMP}/test-bisect-culprit.txt" >> "$GITHUB_OUTPUT"
+          echo "trace_file=${RUNNER_TEMP}/test-bisect-gemini.stream.jsonl" >> "$GITHUB_OUTPUT"
+          echo "prompt_template=${HARNESS}/prompt-expo-go.md" >> "$GITHUB_OUTPUT"
+          echo "run_agent=${HARNESS}/run-agent.sh" >> "$GITHUB_OUTPUT"
+          echo "verify_py=${HARNESS}/verify.py" >> "$GITHUB_OUTPUT"
+          echo "expo_go_apk=${RUNNER_TEMP}/expo-go/Expo-Go.apk" >> "$GITHUB_OUTPUT"
+          chmod +x "${HARNESS}/run-agent.sh"
+
+      - name: Run Expo Go bisect on Android emulator
+        id: agent
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SKILL_DIR: ${{ steps.paths.outputs.skill_dir }}
+          FIXTURE_ROOT: ${{ steps.paths.outputs.fixture_root }}
+          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
+          TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
+          PROMPT_TEMPLATE: ${{ steps.paths.outputs.prompt_template }}
+          EXPO_GO_APK: ${{ steps.paths.outputs.expo_go_apk }}
+          GEMINI_MODEL: ${{ env.GEMINI_MODEL }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash "${{ steps.paths.outputs.run_agent }}"
+
+      - name: Verify Argent tool trace and reported SHA
+        id: verify
+        if: always() && steps.paths.outcome == 'success'
+        env:
+          TEST_BISECT_TRACE: ${{ steps.paths.outputs.trace_file }}
+          TEST_BISECT_CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
+          # Prefer the renamed secret; fall back so existing setups keep working.
+          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA || secrets.MOBILE_BISECT_EXPECTED_SHA }}
+        run: python3 "${{ steps.paths.outputs.verify_py }}"
+
+      # continue-on-error lets verify run after a failed agent; this keeps the job red.
+      - name: Fail job if the agent failed
+        if: always() && steps.agent.outcome == 'failure'
+        run: |
+          echo "Agent step failed; keeping the job red after verification."
+          exit 1
+
+      - name: Upload bisect logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-bisect-logs-${{ github.run_id }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/test-bisect-gemini.stream.jsonl
+            ${{ runner.temp }}/test-bisect-gemini.stream.jsonl.stderr
+            ${{ runner.temp }}/test-bisect-culprit.txt
+            /tmp/bisect

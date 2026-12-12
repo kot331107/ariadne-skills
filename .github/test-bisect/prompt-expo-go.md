@@ -1,4 +1,4 @@
-# mobile-bisect CI — Expo Go on Android
+# test-bisect CI — Expo Go on Android
 
 You are running a non-interactive CI bisect. Do not ask questions. Use the fixed inputs below.
 

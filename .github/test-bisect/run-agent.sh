@@ -35,7 +35,7 @@ cat > "${HOME}/.gemini/settings.json" <<'EOF'
 }
 EOF
 
-PROMPT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/mobile-bisect-prompt.XXXXXX.md")"
+PROMPT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/test-bisect-prompt.XXXXXX.md")"
 export SKILL_DIR FIXTURE_ROOT CULPRIT_FILE
 python3 - "$PROMPT_TEMPLATE" "$PROMPT_FILE" <<'PY'
 import os
