@@ -13,8 +13,7 @@ jobs:
       github.event.issue.pull_request &&
       contains(github.event.comment.body, '@test-bisect')
     runs-on: ubuntu-latest
-    # Reaction + PR metadata. issues/pull-requests write cover comment reactions;
-    # a soft failure on eyes must not block the bisect job.
+    # Reaction + PR metadata. Soft-fail eyes so a 403 cannot block the bisect job.
     permissions:
       contents: read
       issues: write
@@ -81,14 +80,16 @@ jobs:
     needs: acknowledge
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    # Read-only token while Cursor runs unsandboxed against the PR skill checkout.
     permissions:
       contents: read
-      # write: post/update the platform result matrix on the PR
-      pull-requests: write
-      issues: write
     concurrency:
       group: test-bisect-${{ github.event.issue.number }}
       cancel-in-progress: true
+    outputs:
+      paths_outcome: ${{ steps.paths.outcome }}
+      agent_outcome: ${{ steps.agent.outcome }}
+      verify_outcome: ${{ steps.verify.outcome }}
     env:
       BAD_TIP: 246366bc4593cb21984f2be6a3855426f05808bc
       # Composer 2.5 standard speed (not Fast). Unspecified --mode is agent mode.
@@ -103,12 +104,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: harness
+          persist-credentials: false
 
       - name: Checkout skill at PR head SHA
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.acknowledge.outputs.head_sha }}
           path: pr
+          persist-credentials: false
 
       - name: Checkout fixture history at known-bad tip
         uses: actions/checkout@v4
@@ -116,6 +119,7 @@ jobs:
           ref: ${{ env.BAD_TIP }}
           fetch-depth: 0
           path: fixture
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -161,6 +165,7 @@ jobs:
           test -f "$HARNESS/run-agent.sh"
           test -f "$HARNESS/verify.py"
           test -f "$HARNESS/prompt-expo-go.md"
+          test -f "$HARNESS/comment-result.py"
           echo "skill_dir=${GITHUB_WORKSPACE}/pr/skills/search-first-bad-commit" >> "$GITHUB_OUTPUT"
           echo "fixture_root=${GITHUB_WORKSPACE}/fixture" >> "$GITHUB_OUTPUT"
           echo "culprit_file=${RUNNER_TEMP}/test-bisect-culprit.txt" >> "$GITHUB_OUTPUT"
@@ -168,11 +173,9 @@ jobs:
           echo "prompt_template=${HARNESS}/prompt-expo-go.md" >> "$GITHUB_OUTPUT"
           echo "run_agent=${HARNESS}/run-agent.sh" >> "$GITHUB_OUTPUT"
           echo "verify_py=${HARNESS}/verify.py" >> "$GITHUB_OUTPUT"
-          echo "comment_py=${HARNESS}/comment-result.py" >> "$GITHUB_OUTPUT"
           echo "platform_json=${RUNNER_TEMP}/test-bisect-expo-rn.json" >> "$GITHUB_OUTPUT"
           echo "expo_go_apk=${RUNNER_TEMP}/expo-go/Expo-Go.apk" >> "$GITHUB_OUTPUT"
           chmod +x "${HARNESS}/run-agent.sh"
-          test -f "${HARNESS}/comment-result.py"
 
       - name: Run Expo Go bisect on Android emulator
         id: agent
@@ -215,22 +218,26 @@ jobs:
           echo "Agent step failed; keeping the job red after verification."
           exit 1
 
-      - name: Post platform result matrix on the PR
-        if: always() && steps.paths.outcome == 'success'
-        continue-on-error: true
+      - name: Stage report artifact
+        if: always()
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.issue.number }}
-          HEAD_SHA: ${{ needs.acknowledge.outputs.head_sha }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          PATHS_OUTCOME: ${{ steps.paths.outcome }}
-          AGENT_OUTCOME: ${{ steps.agent.outcome }}
-          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
-          TEST_BISECT_PLATFORM_JSON: ${{ steps.paths.outputs.platform_json }}
-          # Android native is not exercised yet — leave the cell empty.
-          RESULT_ANDROID_NATIVE: skipped
-        run: python3 "${{ steps.paths.outputs.comment_py }}"
+          PLATFORM_JSON: ${{ steps.paths.outputs.platform_json }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/test-bisect-report"
+          # Always publish a marker so the report job can download even on setup failure.
+          date -u +%Y-%m-%dT%H:%M:%SZ > "${RUNNER_TEMP}/test-bisect-report/staged-at.txt"
+          if [[ -n "${PLATFORM_JSON}" && -f "${PLATFORM_JSON}" ]]; then
+            cp "${PLATFORM_JSON}" "${RUNNER_TEMP}/test-bisect-report/test-bisect-expo-rn.json"
+          fi
+
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-bisect-report-${{ github.run_id }}
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/test-bisect-report/
 
       - name: Upload bisect logs on failure
         if: failure()
@@ -244,3 +251,43 @@ jobs:
             ${{ runner.temp }}/test-bisect-culprit.txt
             ${{ runner.temp }}/test-bisect-expo-rn.json
             /tmp/bisect
+
+  report:
+    needs: [acknowledge, bisect]
+    if: always() && needs.acknowledge.result == 'success'
+    runs-on: ubuntu-latest
+    # Separate write-capable job: never share this token with the unsandboxed agent.
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout CI harness (workflow commit)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download report artifact
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: test-bisect-report-${{ github.run_id }}
+          path: ${{ runner.temp }}/test-bisect-report
+
+      - name: Post platform result matrix on the PR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          EXPECTED_COMMENT_AUTHOR: github-actions[bot]
+          PR_NUMBER: ${{ github.event.issue.number }}
+          HEAD_SHA: ${{ needs.acknowledge.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BISECT_RESULT: ${{ needs.bisect.result }}
+          PATHS_OUTCOME: ${{ needs.bisect.outputs.paths_outcome }}
+          AGENT_OUTCOME: ${{ needs.bisect.outputs.agent_outcome }}
+          VERIFY_OUTCOME: ${{ needs.bisect.outputs.verify_outcome }}
+          TEST_BISECT_PLATFORM_JSON: ${{ runner.temp }}/test-bisect-report/test-bisect-expo-rn.json
+          RESULT_ANDROID_NATIVE: skipped
+        run: python3 .github/test-bisect/comment-result.py

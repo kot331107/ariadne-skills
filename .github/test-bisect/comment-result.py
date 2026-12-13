@@ -11,6 +11,7 @@ import urllib.request
 from pathlib import Path
 
 MARKER = "<!-- test-bisect-result -->"
+DEFAULT_BOT_AUTHOR = "github-actions[bot]"
 
 # Matrix columns (left → right). Values are cell labels for this run.
 PLATFORM_COLUMNS = (
@@ -36,33 +37,49 @@ def experiment_score(statuses: list[str]) -> tuple[int, int]:
     return passed, len(run)
 
 
+def _load_detail() -> dict:
+    result_path = (os.environ.get("TEST_BISECT_PLATFORM_JSON") or "").strip()
+    if not result_path:
+        return {}
+    path = Path(result_path)
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return {"error": f"invalid platform JSON: {exc}"}
+    return data if isinstance(data, dict) else {}
+
+
 def load_expo_rn_status() -> tuple[str, dict]:
     """Return (status, detail) for the Expo / RN column from verify JSON + step outcomes."""
-    detail: dict = {}
-    result_path = (os.environ.get("TEST_BISECT_PLATFORM_JSON") or "").strip()
-    if result_path:
-        path = Path(result_path)
-        if path.is_file():
-            try:
-                detail = json.loads(path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError as exc:
-                detail = {"error": f"invalid platform JSON: {exc}"}
-
+    detail = _load_detail()
     paths_outcome = (os.environ.get("PATHS_OUTCOME") or "").lower()
     agent_outcome = (os.environ.get("AGENT_OUTCOME") or "").lower()
     verify_outcome = (os.environ.get("VERIFY_OUTCOME") or "").lower()
+    bisect_result = (os.environ.get("BISECT_RESULT") or "").lower()
 
-    if paths_outcome and paths_outcome != "success":
-        return "error", detail
+    # Setup never reached a successful Prepare agent paths step.
+    if paths_outcome in ("", "skipped", "failure", "cancelled"):
+        note = "setup failed before the Expo / RN run"
+        if bisect_result == "cancelled":
+            note = "bisect job was cancelled before the Expo / RN run"
+        merged = {**detail, "argent_detail": detail.get("argent_detail") or note}
+        return "error", merged
+
+    # A failing agent must not be reported as pass even if verify JSON looks green.
+    if agent_outcome == "failure":
+        return "fail", detail
+
     if isinstance(detail.get("status"), str) and detail["status"] in {"pass", "fail"}:
         return detail["status"], detail
     if verify_outcome == "success":
         return "pass", detail
     if verify_outcome == "failure":
         return "fail", detail
-    if agent_outcome == "failure":
-        return "fail", detail
-    if verify_outcome in {"", "skipped"} and agent_outcome in {"", "skipped"}:
+    if bisect_result == "failure":
+        return "error", detail
+    if verify_outcome in ("", "skipped") and agent_outcome in ("", "skipped"):
         return "error", detail
     return "fail", detail
 
@@ -134,7 +151,28 @@ def api_request(method: str, url: str, token: str, payload: dict | None = None) 
         raise RuntimeError(f"GitHub API {method} {url} failed ({exc.code}): {err_body}") from exc
 
 
+def expected_comment_authors() -> set[str]:
+    authors = {DEFAULT_BOT_AUTHOR}
+    for key in ("EXPECTED_COMMENT_AUTHOR", "GITHUB_ACTOR"):
+        raw = (os.environ.get(key) or "").strip()
+        if raw:
+            authors.add(raw)
+    return authors
+
+
+def is_bot_result_comment(comment: dict, authors: set[str]) -> bool:
+    user = comment.get("user")
+    login = ""
+    if isinstance(user, dict):
+        login = str(user.get("login") or "")
+    if login not in authors:
+        return False
+    body = comment.get("body") or ""
+    return body.lstrip().startswith(MARKER)
+
+
 def find_existing_comment(repo: str, issue_number: str, token: str) -> int | None:
+    authors = expected_comment_authors()
     # Paginate lightly; result comments stay near the end on active PRs.
     page = 1
     while page <= 10:
@@ -148,11 +186,11 @@ def find_existing_comment(repo: str, issue_number: str, token: str) -> int | Non
         for comment in comments:
             if not isinstance(comment, dict):
                 continue
-            body = comment.get("body") or ""
-            if MARKER in body:
-                comment_id = comment.get("id")
-                if isinstance(comment_id, int):
-                    return comment_id
+            if not is_bot_result_comment(comment, authors):
+                continue
+            comment_id = comment.get("id")
+            if isinstance(comment_id, int):
+                return comment_id
         if len(comments) < 100:
             return None
         page += 1
@@ -190,7 +228,7 @@ def main() -> int:
     print(body)
     try:
         post_or_update(body)
-    except Exception as exc:  # noqa: BLE001 - comment must not fail the bisect outcome quietly
+    except Exception as exc:  # noqa: BLE001 - reporting must not fail the workflow red/green signal
         print(f"warning: could not post PR comment: {exc}", file=sys.stderr)
         return 0
     return 0
