@@ -51,9 +51,15 @@ OBSERVE_MARKERS = (
 INCREMENT_LABEL = "Depth increment"
 VALUE_LABEL = "Depth value"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-# Argent describe lines: button "Depth increment" (x,y,w,h) tap=(tx,ty)
+# Exact quoted accessibility label only — not Activity copy that merely mentions the phrase.
+# Legacy: button "Depth increment" (x,y,w,h) tap=(tx,ty)
+# android-devtools: Button "Depth increment" [clickable] @(tx,ty)
 ELEMENT_LINE_RE = re.compile(
-    rf'(?P<line>[^\n]*{re.escape(INCREMENT_LABEL)}[^\n]*)',
+    rf'(?P<line>[^\n]*"{re.escape(INCREMENT_LABEL)}"[^\n]*)',
+)
+# @(x,y) hit targets must be the control whose accessibility label is exactly the quote.
+AT_LABEL_RE = re.compile(
+    rf'(?i)\b(?:Button|button)\s+"{re.escape(INCREMENT_LABEL)}"(?:\s|\[|\(|@|$)'
 )
 FRAME_RE = re.compile(
     r"\((?P<x>-?\d+(?:\.\d+)?),(?P<y>-?\d+(?:\.\d+)?),"
@@ -61,6 +67,10 @@ FRAME_RE = re.compile(
 )
 TAP_POINT_RE = re.compile(
     r"tap=\((?P<x>-?\d+(?:\.\d+)?),(?P<y>-?\d+(?:\.\d+)?)\)"
+)
+# Center/tap point used by current Argent nested trees.
+AT_POINT_RE = re.compile(
+    r"@\((?P<x>-?\d+(?:\.\d+)?),(?P<y>-?\d+(?:\.\d+)?)\)"
 )
 # Also accept the looser frame=[x,y,w,h] form used in some dumps/tests.
 FRAME_BRACKET_RE = re.compile(
@@ -231,12 +241,19 @@ def parse_increment_targets(blob: str) -> list[IncrementTarget]:
     for match in ELEMENT_LINE_RE.finditer(blob):
         line = match.group("line")
         frame = FRAME_RE.search(line) or FRAME_BRACKET_RE.search(line)
-        if frame is None:
-            continue
-        x, y, w, h = (float(frame.group(k)) for k in ("x", "y", "w", "h"))
-        tap = TAP_POINT_RE.search(line)
+        at_point = AT_POINT_RE.search(line)
+        tap = TAP_POINT_RE.search(line) or at_point
         tap_x = float(tap.group("x")) if tap else None
         tap_y = float(tap.group("y")) if tap else None
+        if frame is not None:
+            x, y, w, h = (float(frame.group(k)) for k in ("x", "y", "w", "h"))
+        elif tap_x is not None and tap_y is not None and at_point is not None:
+            # Center-only targets require Button "Depth increment", not Activity prose.
+            if AT_LABEL_RE.search(line) is None:
+                continue
+            x, y, w, h = tap_x, tap_y, 0.0, 0.0
+        else:
+            continue
         targets.append(IncrementTarget(x, y, w, h, tap_x, tap_y))
     return targets
 
@@ -557,7 +574,7 @@ def write_summary(
     lines = [
         "### test-bisect",
         "",
-        "- Platform: Expo Go on Android",
+        "- Platform: Expo Go on Android (Expo / RN column)",
         f"- Argent counter check: {'pass' if argent_ok else 'fail'} ({argent_detail})",
         f"- Reported SHA: `{reported}`" if reported else "- Reported SHA: _(missing)_",
         f"- Result: {'pass' if overall_ok else 'fail'}",
@@ -568,11 +585,33 @@ def write_summary(
         handle.write("\n".join(lines))
 
 
+def write_platform_result(
+    path: Path,
+    *,
+    overall_ok: bool,
+    argent_ok: bool,
+    argent_detail: str,
+    reported: str | None,
+    sha_ok: bool,
+) -> None:
+    payload = {
+        "platform": "expo_rn",
+        "status": "pass" if overall_ok else "fail",
+        "argent_ok": argent_ok,
+        "sha_ok": sha_ok,
+        "argent_detail": argent_detail,
+        "reported": reported,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
 def main() -> int:
     trace_path = Path(os.environ["TEST_BISECT_TRACE"])
     culprit_path = Path(os.environ["TEST_BISECT_CULPRIT_FILE"])
     expected = (os.environ.get("TEST_BISECT_EXPECTED_SHA") or "").strip().lower()
     summary_path = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
+    platform_json = (os.environ.get("TEST_BISECT_PLATFORM_JSON") or "").strip()
 
     argent_ok, argent_detail = parse_trace(trace_path)
     reported, reported_detail = read_reported_sha(culprit_path)
@@ -601,6 +640,15 @@ def main() -> int:
         reported=reported,
         overall_ok=overall_ok,
     )
+    if platform_json:
+        write_platform_result(
+            Path(platform_json),
+            overall_ok=overall_ok,
+            argent_ok=argent_ok,
+            argent_detail=argent_detail,
+            reported=reported,
+            sha_ok=sha_ok,
+        )
     return 0 if overall_ok else 1
 
 

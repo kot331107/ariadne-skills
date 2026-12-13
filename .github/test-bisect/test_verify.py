@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Regression tests for test-bisect verify.py Argent tree parsing."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+import verify
+
+
+def _load_comment_result():
+    path = Path(__file__).with_name("comment-result.py")
+    spec = importlib.util.spec_from_file_location("comment_result", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+comment_result = _load_comment_result()
+
+
+# Fixture Activity copy from fixtures/expo-app/src/app/index.tsx (ACTIVITY entries 3–4).
+ACTIVITY_ARGENT_FLOW = "Tap shortcuts and Depth increment to exercise gestures."
+ACTIVITY_DEPTH_CHECKS = "Use Depth increment when validating interaction flows."
+
+
+class ParseIncrementTargetsTests(unittest.TestCase):
+    def test_legacy_frame_and_tap(self) -> None:
+        blob = 'button "Depth increment" (0.10,0.40,0.30,0.08) tap=(0.25,0.44)'
+        targets = verify.parse_increment_targets(blob)
+        self.assertEqual(len(targets), 1)
+        self.assertTrue(targets[0].contains(0.25, 0.44))
+
+    def test_android_devtools_button_at_point(self) -> None:
+        blob = 'Button "Depth increment" [clickable] @(0.5,0.825)'
+        targets = verify.parse_increment_targets(blob)
+        self.assertEqual(len(targets), 1)
+        self.assertTrue(targets[0].contains(0.5, 0.825))
+
+    def test_activity_prose_at_point_is_not_a_target(self) -> None:
+        blob = "\n".join(
+            [
+                f'StaticText "{ACTIVITY_ARGENT_FLOW}" @(0.42,0.71)',
+                f'StaticText "{ACTIVITY_DEPTH_CHECKS}" @(0.42,0.78)',
+                'Button "Depth increment" [clickable] @(0.5,0.825)',
+            ]
+        )
+        targets = verify.parse_increment_targets(blob)
+        self.assertEqual(len(targets), 1)
+        self.assertTrue(targets[0].contains(0.5, 0.825))
+        self.assertFalse(targets[0].contains(0.42, 0.71))
+        self.assertFalse(any(t.contains(0.42, 0.71) for t in targets))
+        self.assertFalse(any(t.contains(0.42, 0.78) for t in targets))
+
+
+class ActivityTextFalsePositiveTests(unittest.TestCase):
+    """Tapping Activity text that mentions Depth increment must not verify as a pass."""
+
+    def test_activity_tap_then_unchanged_depth_value_fails(self) -> None:
+        tree = "\n".join(
+            [
+                'StaticText "Activity" @(0.5,0.65)',
+                f'StaticText "{ACTIVITY_ARGENT_FLOW}" @(0.42,0.71)',
+                f'StaticText "{ACTIVITY_DEPTH_CHECKS}" @(0.42,0.78)',
+                'Button "Depth increment" [clickable] @(0.5,0.825)',
+                'StaticText "Depth value" value="0" @(0.5,0.812)',
+            ]
+        )
+        # Tap the Activity card text, then observe an unchanged Depth value.
+        events = [
+            {
+                "type": "tool_call",
+                "subtype": "completed",
+                "call_id": "1",
+                "tool_call": {
+                    "mcpToolCall": {
+                        "args": {
+                            "toolName": "describe",
+                            "providerIdentifier": "argent",
+                            "args": {"udid": "emulator-5554"},
+                        },
+                        "result": {
+                            "success": {
+                                "content": [{"text": {"text": tree}}],
+                                "isError": False,
+                            }
+                        },
+                    }
+                },
+            },
+            {
+                "type": "tool_call",
+                "subtype": "completed",
+                "call_id": "2",
+                "tool_call": {
+                    "mcpToolCall": {
+                        "args": {
+                            "toolName": "gesture-tap",
+                            "providerIdentifier": "argent",
+                            "args": {"udid": "emulator-5554", "x": 0.42, "y": 0.71},
+                        },
+                        "result": {
+                            "success": {
+                                "content": [{"text": {"text": tree}}],
+                                "isError": False,
+                            }
+                        },
+                    }
+                },
+            },
+            {
+                "type": "tool_call",
+                "subtype": "completed",
+                "call_id": "3",
+                "tool_call": {
+                    "mcpToolCall": {
+                        "args": {
+                            "toolName": "describe",
+                            "providerIdentifier": "argent",
+                            "args": {"udid": "emulator-5554"},
+                        },
+                        "result": {
+                            "success": {
+                                "content": [
+                                    {
+                                        "text": {
+                                            "text": tree
+                                            + '\nStaticText "Depth value" value="0" @(0.5,0.812)'
+                                        }
+                                    }
+                                ],
+                                "isError": False,
+                            }
+                        },
+                    }
+                },
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "trace.jsonl"
+            trace.write_text(
+                "\n".join(json.dumps(event) for event in events) + "\n",
+                encoding="utf-8",
+            )
+            ok, detail = verify.parse_trace(trace)
+
+        self.assertFalse(ok, detail)
+        self.assertIn("no successful Argent execution of Depth increment", detail)
+
+
+class CommentAuthorAllowlistTests(unittest.TestCase):
+    def test_github_actor_is_not_an_allowed_author(self) -> None:
+        os.environ["GITHUB_ACTOR"] = "human-reviewer"
+        os.environ.pop("EXPECTED_COMMENT_AUTHOR", None)
+        authors = comment_result.expected_comment_authors()
+        self.assertEqual(authors, {"github-actions[bot]"})
+        self.assertFalse(
+            comment_result.is_bot_result_comment(
+                {
+                    "user": {"login": "human-reviewer"},
+                    "body": "<!-- test-bisect-result -->\n## test-bisect\n",
+                },
+                authors,
+            )
+        )
+        self.assertTrue(
+            comment_result.is_bot_result_comment(
+                {
+                    "user": {"login": "github-actions[bot]"},
+                    "body": "<!-- test-bisect-result -->\n## test-bisect\n",
+                },
+                authors,
+            )
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
