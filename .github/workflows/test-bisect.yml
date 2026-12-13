@@ -23,7 +23,7 @@ jobs:
       head_sha: ${{ steps.pr.outputs.sha }}
     steps:
       - name: Require repository write access
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         with:
           script: |
             const username = context.payload.comment.user.login;
@@ -61,7 +61,7 @@ jobs:
 
       - name: React with eyes
         continue-on-error: true
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         with:
           script: |
             try {
