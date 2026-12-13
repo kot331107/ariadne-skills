@@ -83,7 +83,9 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
-      pull-requests: read
+      # write: post/update the platform result matrix on the PR
+      pull-requests: write
+      issues: write
     concurrency:
       group: test-bisect-${{ github.event.issue.number }}
       cancel-in-progress: true
@@ -166,8 +168,11 @@ jobs:
           echo "prompt_template=${HARNESS}/prompt-expo-go.md" >> "$GITHUB_OUTPUT"
           echo "run_agent=${HARNESS}/run-agent.sh" >> "$GITHUB_OUTPUT"
           echo "verify_py=${HARNESS}/verify.py" >> "$GITHUB_OUTPUT"
+          echo "comment_py=${HARNESS}/comment-result.py" >> "$GITHUB_OUTPUT"
+          echo "platform_json=${RUNNER_TEMP}/test-bisect-expo-rn.json" >> "$GITHUB_OUTPUT"
           echo "expo_go_apk=${RUNNER_TEMP}/expo-go/Expo-Go.apk" >> "$GITHUB_OUTPUT"
           chmod +x "${HARNESS}/run-agent.sh"
+          test -f "${HARNESS}/comment-result.py"
 
       - name: Run Expo Go bisect on Android emulator
         id: agent
@@ -197,16 +202,35 @@ jobs:
         env:
           TEST_BISECT_TRACE: ${{ steps.paths.outputs.trace_file }}
           TEST_BISECT_CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
+          TEST_BISECT_PLATFORM_JSON: ${{ steps.paths.outputs.platform_json }}
           # Prefer the renamed secret; fall back so existing setups keep working.
           TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA || secrets.MOBILE_BISECT_EXPECTED_SHA }}
         run: python3 "${{ steps.paths.outputs.verify_py }}"
 
       # continue-on-error lets verify run after a failed agent; this keeps the job red.
       - name: Fail job if the agent failed
+        id: agent_gate
         if: always() && steps.agent.outcome == 'failure'
         run: |
           echo "Agent step failed; keeping the job red after verification."
           exit 1
+
+      - name: Post platform result matrix on the PR
+        if: always() && steps.paths.outcome == 'success'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          HEAD_SHA: ${{ needs.acknowledge.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PATHS_OUTCOME: ${{ steps.paths.outcome }}
+          AGENT_OUTCOME: ${{ steps.agent.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          TEST_BISECT_PLATFORM_JSON: ${{ steps.paths.outputs.platform_json }}
+          # Android native is not exercised yet — leave the cell empty.
+          RESULT_ANDROID_NATIVE: skipped
+        run: python3 "${{ steps.paths.outputs.comment_py }}"
 
       - name: Upload bisect logs on failure
         if: failure()
@@ -218,4 +242,5 @@ jobs:
             ${{ runner.temp }}/test-bisect-cursor.stream.jsonl
             ${{ runner.temp }}/test-bisect-cursor.stream.jsonl.stderr
             ${{ runner.temp }}/test-bisect-culprit.txt
+            ${{ runner.temp }}/test-bisect-expo-rn.json
             /tmp/bisect

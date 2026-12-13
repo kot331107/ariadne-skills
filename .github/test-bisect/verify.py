@@ -557,7 +557,7 @@ def write_summary(
     lines = [
         "### test-bisect",
         "",
-        "- Platform: Expo Go on Android",
+        "- Platform: Expo Go on Android (Expo / RN column)",
         f"- Argent counter check: {'pass' if argent_ok else 'fail'} ({argent_detail})",
         f"- Reported SHA: `{reported}`" if reported else "- Reported SHA: _(missing)_",
         f"- Result: {'pass' if overall_ok else 'fail'}",
@@ -568,11 +568,33 @@ def write_summary(
         handle.write("\n".join(lines))
 
 
+def write_platform_result(
+    path: Path,
+    *,
+    overall_ok: bool,
+    argent_ok: bool,
+    argent_detail: str,
+    reported: str | None,
+    sha_ok: bool,
+) -> None:
+    payload = {
+        "platform": "expo_rn",
+        "status": "pass" if overall_ok else "fail",
+        "argent_ok": argent_ok,
+        "sha_ok": sha_ok,
+        "argent_detail": argent_detail,
+        "reported": reported,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
 def main() -> int:
     trace_path = Path(os.environ["TEST_BISECT_TRACE"])
     culprit_path = Path(os.environ["TEST_BISECT_CULPRIT_FILE"])
     expected = (os.environ.get("TEST_BISECT_EXPECTED_SHA") or "").strip().lower()
     summary_path = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
+    platform_json = (os.environ.get("TEST_BISECT_PLATFORM_JSON") or "").strip()
 
     argent_ok, argent_detail = parse_trace(trace_path)
     reported, reported_detail = read_reported_sha(culprit_path)
@@ -601,6 +623,15 @@ def main() -> int:
         reported=reported,
         overall_ok=overall_ok,
     )
+    if platform_json:
+        write_platform_result(
+            Path(platform_json),
+            overall_ok=overall_ok,
+            argent_ok=argent_ok,
+            argent_detail=argent_detail,
+            reported=reported,
+            sha_ok=sha_ok,
+        )
     return 0 if overall_ok else 1
 
 
