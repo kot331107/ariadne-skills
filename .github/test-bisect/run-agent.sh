@@ -8,7 +8,10 @@ CULPRIT_FILE="${CULPRIT_FILE:?}"
 TRACE_FILE="${TRACE_FILE:?}"
 PROMPT_TEMPLATE="${PROMPT_TEMPLATE:?}"
 EXPO_GO_APK="${EXPO_GO_APK:?}"
-GEMINI_MODEL="${GEMINI_MODEL:-gemini-3.5-flash-lite}"
+# Standard (non-Fast) Composer 2.5. Default CLI mode is agent, not plan/ask.
+CURSOR_MODEL="${CURSOR_MODEL:-composer-2.5[fast=false]}"
+
+export PATH="${HOME}/.local/bin:${HOME}/.cursor/bin:${PATH}"
 
 mkdir -p "$(dirname "$CULPRIT_FILE")" "$(dirname "$TRACE_FILE")"
 rm -f "$CULPRIT_FILE"
@@ -22,12 +25,16 @@ adb shell settings put global animator_duration_scale 0 || true
 echo "Installing Expo Go from ${EXPO_GO_APK}"
 adb install -r "$EXPO_GO_APK"
 
-# Gemini + Argent MCP config outside both checkouts
-mkdir -p "${HOME}/.gemini"
-cat > "${HOME}/.gemini/settings.json" <<'EOF'
+# Cursor CLI + Argent MCP (user-level, outside both checkouts)
+mkdir -p "${HOME}/.cursor/skills"
+rm -rf "${HOME}/.cursor/skills/search-first-bad-commit"
+cp -R "$SKILL_DIR" "${HOME}/.cursor/skills/search-first-bad-commit"
+
+cat > "${HOME}/.cursor/mcp.json" <<'EOF'
 {
   "mcpServers": {
     "argent": {
+      "type": "stdio",
       "command": "argent",
       "args": ["mcp"]
     }
@@ -55,21 +62,35 @@ for key, value in replacements.items():
 out.write_text(text)
 PY
 
-PROMPT="$(cat "$PROMPT_FILE")"
+if command -v cursor-agent >/dev/null 2>&1; then
+  AGENT_BIN=cursor-agent
+elif command -v agent >/dev/null 2>&1; then
+  AGENT_BIN=agent
+else
+  echo "cursor-agent / agent is not on PATH" >&2
+  exit 127
+fi
+
+"$AGENT_BIN" --version || true
+echo "Using ${AGENT_BIN} model=${CURSOR_MODEL}"
+
 cd "$FIXTURE_ROOT"
 
-export GEMINI_CLI_TRUST_WORKSPACE=true
-export GEMINI_MODEL
-
 set +e
-gemini \
-  --approval-mode yolo \
+"$AGENT_BIN" \
+  --print \
+  --force \
+  --trust \
+  --approve-mcps \
+  --sandbox disabled \
+  --model "$CURSOR_MODEL" \
   --output-format stream-json \
-  --prompt "$PROMPT" \
+  -- \
+  "$(cat "$PROMPT_FILE")" \
   >"$TRACE_FILE" \
   2>"${TRACE_FILE}.stderr"
-gemini_status=$?
+agent_status=$?
 set -e
 
-echo "Gemini exit status: ${gemini_status}"
-exit "$gemini_status"
+echo "Cursor CLI exit status: ${agent_status}"
+exit "$agent_status"
