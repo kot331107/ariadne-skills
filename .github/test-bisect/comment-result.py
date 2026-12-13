@@ -83,6 +83,13 @@ def build_body(*, android_native: str, expo_rn: str, detail: dict) -> str:
         MARKER,
         "## test-bisect",
         "",
+        "CI check for the **`search-first-bad-commit`** skill: find the first bad "
+        "commit for a UI regression by rebuilding older revisions and replaying an "
+        "Argent repro on device.",
+        "",
+        "Current fixture: **Expo Go** on Android — tap `Depth increment` and check "
+        "that `Depth value` increases (**GOOD**) vs stays the same (**BAD**).",
+        "",
         summary,
         "",
         "| " + " | ".join(headers) + " |",
