@@ -51,10 +51,15 @@ OBSERVE_MARKERS = (
 INCREMENT_LABEL = "Depth increment"
 VALUE_LABEL = "Depth value"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-# Argent describe lines (legacy): button "Depth increment" (x,y,w,h) tap=(tx,ty)
-# Argent describe lines (android-devtools): Button "Depth increment" [clickable] @(tx,ty)
+# Exact quoted accessibility label only — not Activity copy that merely mentions the phrase.
+# Legacy: button "Depth increment" (x,y,w,h) tap=(tx,ty)
+# android-devtools: Button "Depth increment" [clickable] @(tx,ty)
 ELEMENT_LINE_RE = re.compile(
-    rf'(?P<line>[^\n]*{re.escape(INCREMENT_LABEL)}[^\n]*)',
+    rf'(?P<line>[^\n]*"{re.escape(INCREMENT_LABEL)}"[^\n]*)',
+)
+# @(x,y) hit targets must be the control whose accessibility label is exactly the quote.
+AT_LABEL_RE = re.compile(
+    rf'(?i)\b(?:Button|button)\s+"{re.escape(INCREMENT_LABEL)}"(?:\s|\[|\(|@|$)'
 )
 FRAME_RE = re.compile(
     r"\((?P<x>-?\d+(?:\.\d+)?),(?P<y>-?\d+(?:\.\d+)?),"
@@ -236,13 +241,16 @@ def parse_increment_targets(blob: str) -> list[IncrementTarget]:
     for match in ELEMENT_LINE_RE.finditer(blob):
         line = match.group("line")
         frame = FRAME_RE.search(line) or FRAME_BRACKET_RE.search(line)
-        tap = TAP_POINT_RE.search(line) or AT_POINT_RE.search(line)
+        at_point = AT_POINT_RE.search(line)
+        tap = TAP_POINT_RE.search(line) or at_point
         tap_x = float(tap.group("x")) if tap else None
         tap_y = float(tap.group("y")) if tap else None
         if frame is not None:
             x, y, w, h = (float(frame.group(k)) for k in ("x", "y", "w", "h"))
-        elif tap_x is not None and tap_y is not None:
-            # Center-only hit target from `@ (x,y)` trees; match taps near that point.
+        elif tap_x is not None and tap_y is not None and at_point is not None:
+            # Center-only targets require Button "Depth increment", not Activity prose.
+            if AT_LABEL_RE.search(line) is None:
+                continue
             x, y, w, h = tap_x, tap_y, 0.0, 0.0
         else:
             continue
