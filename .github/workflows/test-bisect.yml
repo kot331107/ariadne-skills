@@ -79,7 +79,8 @@ jobs:
       cancel-in-progress: true
     env:
       BAD_TIP: 246366bc4593cb21984f2be6a3855426f05808bc
-      GEMINI_MODEL: gemini-3.5-flash-lite
+      # Composer 2.5 standard speed (not Fast). Unspecified --mode is agent mode.
+      CURSOR_MODEL: "composer-2.5[fast=false]"
       EXPO_GO_VERSION: "58.0.5"
 
     steps:
@@ -112,10 +113,18 @@ jobs:
       - name: Enable Corepack (Yarn 4)
         run: corepack enable
 
-      - name: Install Gemini CLI and Argent
+      - name: Install Cursor CLI and Argent
         run: |
-          npm install --global @google/gemini-cli@latest @swmansion/argent@latest
-          gemini --version
+          curl https://cursor.com/install -fsS | bash
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+          echo "${HOME}/.cursor/bin" >> "$GITHUB_PATH"
+          export PATH="${HOME}/.local/bin:${HOME}/.cursor/bin:${PATH}"
+          npm install --global @swmansion/argent@latest
+          if command -v cursor-agent >/dev/null 2>&1; then
+            cursor-agent --version
+          else
+            agent --version
+          fi
           argent --version
 
       - name: Download Expo Go APK (SDK 58)
@@ -143,7 +152,7 @@ jobs:
           echo "skill_dir=${GITHUB_WORKSPACE}/pr/skills/search-first-bad-commit" >> "$GITHUB_OUTPUT"
           echo "fixture_root=${GITHUB_WORKSPACE}/fixture" >> "$GITHUB_OUTPUT"
           echo "culprit_file=${RUNNER_TEMP}/test-bisect-culprit.txt" >> "$GITHUB_OUTPUT"
-          echo "trace_file=${RUNNER_TEMP}/test-bisect-gemini.stream.jsonl" >> "$GITHUB_OUTPUT"
+          echo "trace_file=${RUNNER_TEMP}/test-bisect-cursor.stream.jsonl" >> "$GITHUB_OUTPUT"
           echo "prompt_template=${HARNESS}/prompt-expo-go.md" >> "$GITHUB_OUTPUT"
           echo "run_agent=${HARNESS}/run-agent.sh" >> "$GITHUB_OUTPUT"
           echo "verify_py=${HARNESS}/verify.py" >> "$GITHUB_OUTPUT"
@@ -155,14 +164,14 @@ jobs:
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
           SKILL_DIR: ${{ steps.paths.outputs.skill_dir }}
           FIXTURE_ROOT: ${{ steps.paths.outputs.fixture_root }}
           CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
           TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
           PROMPT_TEMPLATE: ${{ steps.paths.outputs.prompt_template }}
           EXPO_GO_APK: ${{ steps.paths.outputs.expo_go_apk }}
-          GEMINI_MODEL: ${{ env.GEMINI_MODEL }}
+          CURSOR_MODEL: ${{ env.CURSOR_MODEL }}
         with:
           api-level: 35
           target: google_apis
@@ -196,7 +205,7 @@ jobs:
           name: test-bisect-logs-${{ github.run_id }}
           if-no-files-found: warn
           path: |
-            ${{ runner.temp }}/test-bisect-gemini.stream.jsonl
-            ${{ runner.temp }}/test-bisect-gemini.stream.jsonl.stderr
+            ${{ runner.temp }}/test-bisect-cursor.stream.jsonl
+            ${{ runner.temp }}/test-bisect-cursor.stream.jsonl.stderr
             ${{ runner.temp }}/test-bisect-culprit.txt
             /tmp/bisect

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify Gemini stream-json shows Argent exercised and checked the Depth counter."""
+"""Verify Cursor CLI stream-json shows Argent exercised and checked the Depth counter."""
 
 from __future__ import annotations
 
@@ -103,8 +103,11 @@ def _collect_text_blocks(value: object, out: list[str]) -> None:
         return
     if isinstance(value, dict):
         # Prefer explicit text blocks (MCP content[].text) so newlines stay real.
-        if isinstance(value.get("text"), str):
-            out.append(value["text"])
+        text_val = value.get("text")
+        if isinstance(text_val, str):
+            out.append(text_val)
+        elif isinstance(text_val, dict):
+            _collect_text_blocks(text_val, out)
         content = value.get("content")
         if content is not None:
             _collect_text_blocks(content, out)
@@ -292,9 +295,89 @@ def step_targets_increment(params: object, result_blob: str, targets: list[Incre
     return False
 
 
+def _cursor_tool_bodies(tool_call: object) -> list[tuple[str, dict[str, Any]]]:
+    if not isinstance(tool_call, dict):
+        return []
+    bodies: list[tuple[str, dict[str, Any]]] = []
+    function = tool_call.get("function")
+    if isinstance(function, dict):
+        bodies.append(
+            (
+                str(function.get("name") or "function"),
+                {
+                    "args": function.get("arguments")
+                    if "arguments" in function
+                    else function.get("args")
+                },
+            )
+        )
+    for key, body in tool_call.items():
+        if isinstance(key, str) and key.endswith("ToolCall") and isinstance(body, dict):
+            bodies.append((key, body))
+    return bodies
+
+
+def _cursor_mcp_name_params(body: dict[str, Any]) -> tuple[str, object]:
+    args = body.get("args")
+    if not isinstance(args, dict):
+        return str(body.get("name") or "mcp"), args
+    name = str(args.get("toolName") or args.get("name") or "mcp")
+    if "args" in args:
+        return name, args.get("args")
+    if "arguments" in args:
+        return name, args.get("arguments")
+    return name, args
+
+
+def _cursor_mcp_is_argent(body: dict[str, Any]) -> bool:
+    """True when Cursor attributes this MCP call to the Argent server."""
+    args = body.get("args")
+    if not isinstance(args, dict):
+        return False
+    for key in ("providerIdentifier", "serverIdentifier"):
+        raw = args.get(key)
+        if not isinstance(raw, str):
+            continue
+        provider = raw.strip().lower()
+        if not provider:
+            continue
+        # Exact server name from mcp.json, or a namespaced form like user-argent.
+        if provider == "argent" or provider.endswith("-argent") or provider.endswith("/argent"):
+            return True
+    return False
+
+
+def _cursor_result_succeeded(result: object) -> bool:
+    """Require an explicit success outcome; missing/pending results do not count."""
+    if not isinstance(result, dict):
+        return False
+    success = result.get("success")
+    if not isinstance(success, dict):
+        return False
+    return not bool(success.get("isError"))
+
+
+def _cursor_result_output(result: object) -> object:
+    if not isinstance(result, dict):
+        return result
+    return result.get("success")
+
+
+def _task_conversation_steps(body: dict[str, Any]) -> list[object]:
+    """Nested tool calls only from a successful task result (never bare pending steps)."""
+    result = body.get("result")
+    if not isinstance(result, dict):
+        return []
+    success = result.get("success")
+    if not isinstance(success, dict):
+        return []
+    steps = success.get("conversationSteps")
+    return steps if isinstance(steps, list) else []
+
+
 def parse_trace(path: Path) -> tuple[bool, str]:
     if not path.is_file():
-        return False, f"missing Gemini trace: {path}"
+        return False, f"missing Cursor CLI trace: {path}"
 
     pending: dict[str, dict[str, Any]] = {}
     increment_targets: list[IncrementTarget] = []
@@ -304,55 +387,9 @@ def parse_trace(path: Path) -> tuple[bool, str]:
     interact_detail = "no successful Argent execution of Depth increment"
     observe_detail = "no successful Argent check of Depth value after the interaction"
 
-    for lineno, raw in enumerate(path.read_text(errors="replace").splitlines(), start=1):
-        line = raw.strip()
-        if not line:
-            continue
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(event, dict):
-            continue
-
-        etype = event.get("type")
-        if etype == "tool_use":
-            tool_id = str(
-                event.get("tool_id")
-                or event.get("id")
-                or event.get("tool_use_id")
-                or f"line-{lineno}"
-            )
-            name = str(event.get("tool_name") or event.get("name") or "")
-            params = event.get("parameters")
-            if params is None:
-                params = event.get("input")
-            if params is None:
-                params = event.get("args")
-            pending[tool_id] = {"name": name, "params": params}
-            continue
-
-        if etype != "tool_result":
-            continue
-
-        tool_id = str(
-            event.get("tool_id") or event.get("tool_use_id") or event.get("id") or ""
-        )
-        call = pending.pop(tool_id, None) if tool_id else None
-        if call is None:
-            continue
-
-        status = str(event.get("status") or "").lower()
-        failed = bool(event.get("is_error")) or status in ("error", "failed", "failure")
-        if failed:
-            continue
-
-        name = call["name"]
-        params = call["params"]
+    def apply_call(name: str, params: object, output: object) -> None:
+        nonlocal interacted, observed_after, interact_detail, observe_detail, increment_targets
         params_blob = _dump(params)
-        output = event.get("output")
-        if output is None:
-            output = event.get("content")
         # Keep newlines from content[].text; do not JSON-escape the tree into one line.
         result_blob = extract_tool_result_text(output)
         combined = f"{params_blob}\n{result_blob}"
@@ -407,6 +444,89 @@ def parse_trace(path: Path) -> tuple[bool, str]:
         ):
             observed_after = True
             observe_detail = f"checked {VALUE_LABEL} via {name!r} after the interaction"
+
+    def apply_cursor_body(kind: str, body: dict[str, Any]) -> None:
+        if kind == "taskToolCall":
+            # Only walk nested conversation once the task itself succeeded.
+            if not _cursor_result_succeeded(body.get("result")):
+                return
+            for step in _task_conversation_steps(body):
+                if not isinstance(step, dict):
+                    continue
+                nested = step.get("toolCall") or step.get("tool_call")
+                for nested_kind, nested_body in _cursor_tool_bodies(nested):
+                    apply_cursor_body(nested_kind, nested_body)
+            return
+        if kind != "mcpToolCall":
+            return
+        if not _cursor_mcp_is_argent(body):
+            return
+        result = body.get("result")
+        if not _cursor_result_succeeded(result):
+            return
+        name, params = _cursor_mcp_name_params(body)
+        apply_call(name, params, _cursor_result_output(result))
+
+    for lineno, raw in enumerate(path.read_text(errors="replace").splitlines(), start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict):
+            continue
+
+        etype = event.get("type")
+        if etype == "tool_use":
+            tool_id = str(
+                event.get("tool_id")
+                or event.get("id")
+                or event.get("tool_use_id")
+                or f"line-{lineno}"
+            )
+            name = str(event.get("tool_name") or event.get("name") or "")
+            params = event.get("parameters")
+            if params is None:
+                params = event.get("input")
+            if params is None:
+                params = event.get("args")
+            pending[tool_id] = {"name": name, "params": params}
+            continue
+
+        if etype == "tool_result":
+            tool_id = str(
+                event.get("tool_id") or event.get("tool_use_id") or event.get("id") or ""
+            )
+            call = pending.pop(tool_id, None) if tool_id else None
+            if call is None:
+                continue
+            status = str(event.get("status") or "").lower()
+            failed = bool(event.get("is_error")) or status in ("error", "failed", "failure")
+            if failed:
+                continue
+            output = event.get("output")
+            if output is None:
+                output = event.get("content")
+            apply_call(call["name"], call["params"], output)
+            continue
+
+        if etype != "tool_call":
+            continue
+
+        call_id = str(event.get("call_id") or f"line-{lineno}")
+        subtype = str(event.get("subtype") or "")
+        for kind, body in _cursor_tool_bodies(event.get("tool_call")):
+            key = f"{call_id}:{kind}"
+            if subtype == "started":
+                # Track for pairing only; never count a call until a successful result lands.
+                pending[key] = True
+                continue
+            if subtype != "completed":
+                continue
+            pending.pop(key, None)
+            apply_cursor_body(kind, body)
 
     if interacted and observed_after:
         return True, f"{interact_detail}; {observe_detail}"
