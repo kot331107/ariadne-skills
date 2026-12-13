@@ -29,6 +29,13 @@ def cell_label(status: str) -> str:
     return mapping.get(status, status or "—")
 
 
+def experiment_score(statuses: list[str]) -> tuple[int, int]:
+    """Count passed / run. Skipped cells are omitted from the total."""
+    run = [status for status in statuses if status and status != "skipped"]
+    passed = sum(1 for status in run if status == "pass")
+    return passed, len(run)
+
+
 def load_expo_rn_status() -> tuple[str, dict]:
     """Return (status, detail) for the Expo / RN column from verify JSON + step outcomes."""
     detail: dict = {}
@@ -64,11 +71,19 @@ def build_body(*, android_native: str, expo_rn: str, detail: dict) -> str:
     run_url = (os.environ.get("RUN_URL") or "").strip()
     head_sha = (os.environ.get("HEAD_SHA") or "").strip()
     headers = [label for _, label in PLATFORM_COLUMNS]
-    cells = [cell_label(android_native), cell_label(expo_rn)]
+    statuses = [android_native, expo_rn]
+    cells = [cell_label(status) for status in statuses]
+    passed, total = experiment_score(statuses)
+    if total == 0:
+        summary = "Passed **0** of **0** experiments (none run)."
+    else:
+        summary = f"Passed **{passed}** of **{total}** experiments."
 
     lines = [
         MARKER,
         "## test-bisect",
+        "",
+        summary,
         "",
         "| " + " | ".join(headers) + " |",
         "| " + " | ".join("---" for _ in headers) + " |",
