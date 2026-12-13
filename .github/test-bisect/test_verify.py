@@ -3,12 +3,26 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
 import verify
+
+
+def _load_comment_result():
+    path = Path(__file__).with_name("comment-result.py")
+    spec = importlib.util.spec_from_file_location("comment_result", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+comment_result = _load_comment_result()
 
 
 # Fixture Activity copy from fixtures/expo-app/src/app/index.tsx (ACTIVITY entries 3–4).
@@ -139,6 +153,32 @@ class ActivityTextFalsePositiveTests(unittest.TestCase):
 
         self.assertFalse(ok, detail)
         self.assertIn("no successful Argent execution of Depth increment", detail)
+
+
+class CommentAuthorAllowlistTests(unittest.TestCase):
+    def test_github_actor_is_not_an_allowed_author(self) -> None:
+        os.environ["GITHUB_ACTOR"] = "human-reviewer"
+        os.environ.pop("EXPECTED_COMMENT_AUTHOR", None)
+        authors = comment_result.expected_comment_authors()
+        self.assertEqual(authors, {"github-actions[bot]"})
+        self.assertFalse(
+            comment_result.is_bot_result_comment(
+                {
+                    "user": {"login": "human-reviewer"},
+                    "body": "<!-- test-bisect-result -->\n## test-bisect\n",
+                },
+                authors,
+            )
+        )
+        self.assertTrue(
+            comment_result.is_bot_result_comment(
+                {
+                    "user": {"login": "github-actions[bot]"},
+                    "body": "<!-- test-bisect-result -->\n## test-bisect\n",
+                },
+                authors,
+            )
+        )
 
 
 if __name__ == "__main__":

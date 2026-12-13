@@ -152,11 +152,12 @@ def api_request(method: str, url: str, token: str, payload: dict | None = None) 
 
 
 def expected_comment_authors() -> set[str]:
+    # Only the Actions bot (plus an explicit override). Never trust GITHUB_ACTOR —
+    # that is the user who triggered @test-bisect and must not own the result comment.
     authors = {DEFAULT_BOT_AUTHOR}
-    for key in ("EXPECTED_COMMENT_AUTHOR", "GITHUB_ACTOR"):
-        raw = (os.environ.get(key) or "").strip()
-        if raw:
-            authors.add(raw)
+    override = (os.environ.get("EXPECTED_COMMENT_AUTHOR") or "").strip()
+    if override:
+        authors.add(override)
     return authors
 
 

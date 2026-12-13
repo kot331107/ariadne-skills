@@ -90,6 +90,7 @@ jobs:
       paths_outcome: ${{ steps.paths.outcome }}
       agent_outcome: ${{ steps.agent.outcome }}
       verify_outcome: ${{ steps.verify.outcome }}
+      report_artifact: ${{ steps.report_artifact_name.outputs.name }}
     env:
       BAD_TIP: 246366bc4593cb21984f2be6a3855426f05808bc
       # Composer 2.5 standard speed (not Fast). Unspecified --mode is agent mode.
@@ -231,11 +232,19 @@ jobs:
             cp "${PLATFORM_JSON}" "${RUNNER_TEMP}/test-bisect-report/test-bisect-expo-rn.json"
           fi
 
+      - name: Set report artifact name
+        id: report_artifact_name
+        if: always()
+        run: |
+          # Include run_attempt so a Actions rerun cannot collide with / download
+          # the previous attempt's artifact (run_id is stable across reruns).
+          echo "name=test-bisect-report-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+
       - name: Upload report artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-bisect-report-${{ github.run_id }}
+          name: ${{ steps.report_artifact_name.outputs.name }}
           if-no-files-found: warn
           path: ${{ runner.temp }}/test-bisect-report/
 
@@ -243,7 +252,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-bisect-logs-${{ github.run_id }}
+          name: test-bisect-logs-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/test-bisect-cursor.stream.jsonl
@@ -272,14 +281,13 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: test-bisect-report-${{ github.run_id }}
+          name: ${{ needs.bisect.outputs.report_artifact }}
           path: ${{ runner.temp }}/test-bisect-report
 
       - name: Post platform result matrix on the PR
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_ACTOR: ${{ github.actor }}
           EXPECTED_COMMENT_AUTHOR: github-actions[bot]
           PR_NUMBER: ${{ github.event.issue.number }}
           HEAD_SHA: ${{ needs.acknowledge.outputs.head_sha }}
