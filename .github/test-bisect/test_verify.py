@@ -341,12 +341,14 @@ class LoadReportEnvTests(unittest.TestCase):
             github_env = root / "github.env"
             os.environ["REPORT_ROOT"] = str(root)
             os.environ["GITHUB_RUN_ID"] = run_id
+            os.environ["GITHUB_RUN_ATTEMPT"] = "2"
             os.environ["GITHUB_ENV"] = str(github_env)
             try:
                 self.assertEqual(load_report_env.main(), 0)
             finally:
                 os.environ.pop("REPORT_ROOT", None)
                 os.environ.pop("GITHUB_RUN_ID", None)
+                os.environ.pop("GITHUB_RUN_ATTEMPT", None)
                 os.environ.pop("GITHUB_ENV", None)
 
             text = github_env.read_text(encoding="utf-8")
@@ -356,6 +358,85 @@ class LoadReportEnvTests(unittest.TestCase):
             self.assertIn("VERIFY_OUTCOME_ANDROID_NATIVE=failure", text)
             selected = root / "selected" / "test-bisect-expo-rn.json"
             self.assertTrue(selected.is_file())
+
+    def test_started_without_report_refuses_stale_pass(self) -> None:
+        import load_report_env
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_id = "42"
+            # Prior attempt passed.
+            old = root / f"test-bisect-report-android_native-{run_id}-1"
+            old.mkdir()
+            (old / "outcomes-android_native.json").write_text(
+                json.dumps(
+                    {
+                        "paths_outcome": "success",
+                        "agent_outcome": "success",
+                        "verify_outcome": "success",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (old / "test-bisect-android-native.json").write_text(
+                json.dumps({"platform": "android_native", "status": "pass"}),
+                encoding="utf-8",
+            )
+            # Current attempt started but never uploaded a report.
+            started = root / f"test-bisect-started-android_native-{run_id}-2"
+            started.mkdir()
+            (started / "started.json").write_text('{"started":true}\n', encoding="utf-8")
+
+            github_env = root / "github.env"
+            os.environ["REPORT_ROOT"] = str(root)
+            os.environ["GITHUB_RUN_ID"] = run_id
+            os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+            os.environ["GITHUB_ENV"] = str(github_env)
+            try:
+                self.assertEqual(load_report_env.main(), 0)
+            finally:
+                os.environ.pop("REPORT_ROOT", None)
+                os.environ.pop("GITHUB_RUN_ID", None)
+                os.environ.pop("GITHUB_RUN_ATTEMPT", None)
+                os.environ.pop("GITHUB_ENV", None)
+
+            text = github_env.read_text(encoding="utf-8")
+            self.assertIn("PATHS_OUTCOME_ANDROID_NATIVE=failure", text)
+            self.assertIn("VERIFY_OUTCOME_ANDROID_NATIVE=failure", text)
+            selected = json.loads(
+                (root / "selected" / "test-bisect-android-native.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(selected["status"], "fail")
+            self.assertIn("refusing to reuse", selected["argent_detail"])
+
+
+class VerifySummaryLabelTests(unittest.TestCase):
+    def test_android_native_summary_label(self) -> None:
+        self.assertEqual(
+            verify.platform_summary_label("android_native"),
+            "Android native on Android",
+        )
+        self.assertEqual(
+            verify.platform_summary_label("expo_rn"),
+            "Expo Development Build on Android",
+        )
+
+    def test_write_summary_uses_platform(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "summary.md"
+            verify.write_summary(
+                path,
+                platform="android_native",
+                argent_ok=True,
+                argent_detail="ok",
+                reported="a" * 40,
+                overall_ok=True,
+            )
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("Platform: Android native on Android", text)
+            self.assertNotIn("Expo Development Build on Android", text)
 
 
 class VerifyPackageEnvTests(unittest.TestCase):

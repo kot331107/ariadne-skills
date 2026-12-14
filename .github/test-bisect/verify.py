@@ -633,9 +633,20 @@ def read_reported_sha(path: Path) -> tuple[str | None, str]:
     return text, "ok"
 
 
+PLATFORM_SUMMARY_LABELS = {
+    "expo_rn": "Expo Development Build on Android",
+    "android_native": "Android native on Android",
+}
+
+
+def platform_summary_label(platform: str) -> str:
+    return PLATFORM_SUMMARY_LABELS.get(platform, platform or "unknown")
+
+
 def write_summary(
     summary_path: Path,
     *,
+    platform: str,
     argent_ok: bool,
     argent_detail: str,
     reported: str | None,
@@ -644,7 +655,7 @@ def write_summary(
     lines = [
         "### test-bisect",
         "",
-        "- Platform: Expo Development Build on Android",
+        f"- Platform: {platform_summary_label(platform)}",
         f"- Argent counter check: {'pass' if argent_ok else 'fail'} ({argent_detail})",
         f"- Reported SHA: `{reported}`" if reported else "- Reported SHA: _(missing)_",
         f"- Result: {'pass' if overall_ok else 'fail'}",
@@ -707,6 +718,7 @@ def main() -> int:
     overall_ok = argent_ok and sha_ok
     write_summary(
         summary_path,
+        platform=platform,
         argent_ok=argent_ok,
         argent_detail=argent_detail,
         reported=reported,
