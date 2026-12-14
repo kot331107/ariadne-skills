@@ -395,23 +395,25 @@ jobs:
               print(message, file=sys.stderr)
               with out.open("a", encoding="utf-8") as fh:
                   fh.write("agent_dir=\n")
+                  fh.write("agent_attempt=\n")
               raise SystemExit(1)
 
-          _attempt, chosen, error = attempt_artifacts.select_matching_started_attempt(
+          agent_attempt, chosen, error = attempt_artifacts.select_matching_started_attempt(
               started_attempts=started,
               artifact_attempts=agents,
               markers_download_ok=markers_ok,
           )
-          if error or chosen is None:
+          if error or chosen is None or agent_attempt is None:
               detail = error or "no usable agent artifact"
               fail(
                   f"{app_id}: {detail} "
                   f"(download_started_ok={markers_ok}, download_agent={download_agent or 'unknown'})"
               )
 
-          print(f"Using agent artifact {chosen} (attempt {_attempt})")
+          print(f"Using agent artifact {chosen} (attempt {agent_attempt})")
           with out.open("a", encoding="utf-8") as fh:
               fh.write(f"agent_dir={chosen}\n")
+              fh.write(f"agent_attempt={agent_attempt}\n")
           PY
 
       - name: Verify Expo expected SHA (trusted harness)
@@ -446,6 +448,7 @@ jobs:
           APP_ID: ${{ matrix.app_id }}
           PLATFORM_JSON_NAME: ${{ matrix.platform_json_name }}
           AGENT_DIR: ${{ steps.select_agent.outputs.agent_dir }}
+          AGENT_ATTEMPT: ${{ steps.select_agent.outputs.agent_attempt }}
           SELECT_OUTCOME: ${{ steps.select_agent.outcome }}
           VERIFY_EXPO: ${{ steps.verify_expo.outcome }}
           VERIFY_ANDROID: ${{ steps.verify_android.outcome }}
@@ -468,6 +471,8 @@ jobs:
           from pathlib import Path
           app_id = os.environ["APP_ID"]
           agent_dir = (os.environ.get("AGENT_DIR") or "").strip()
+          agent_attempt_raw = (os.environ.get("AGENT_ATTEMPT") or "").strip()
+          source_agent_attempt = int(agent_attempt_raw) if agent_attempt_raw.isdigit() else None
           select_outcome = (os.environ.get("SELECT_OUTCOME") or "").lower()
           paths_outcome = ""
           agent_outcome = ""
@@ -504,6 +509,7 @@ jobs:
               "paths_outcome": paths_outcome,
               "agent_outcome": agent_outcome,
               "verify_outcome": verify_outcome,
+              "source_agent_attempt": source_agent_attempt,
           }
           root = Path(os.environ["RUNNER_TEMP"]) / "test-bisect-report"
           (root / f"outcomes-{app_id}.json").write_text(
@@ -558,6 +564,7 @@ jobs:
       - name: Load per-cell outcomes
         id: outcomes
         if: always()
+        continue-on-error: true
         env:
           REPORT_ROOT: ${{ runner.temp }}/test-bisect-report
           GITHUB_RUN_ID: ${{ github.run_id }}
@@ -566,9 +573,12 @@ jobs:
         run: |
           set -euo pipefail
           ls -laR "${REPORT_ROOT}" || true
+          # Writes GITHUB_ENV for the comment, then exits non-zero on selection errors
+          # (e.g. marker download failure) so the job cannot stay green.
           python3 .github/test-bisect/load_report_env.py
 
       - name: Post platform result matrix on the PR
+        if: always()
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -578,3 +588,9 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           # Paths / outcomes are set on GITHUB_ENV by load_report_env.py.
         run: python3 .github/test-bisect/comment-result.py
+
+      - name: Fail report job after posting diagnostics
+        if: always() && steps.outcomes.outcome == 'failure'
+        run: |
+          echo "Report artifact selection failed; PR comment was updated with diagnostics."
+          exit 1

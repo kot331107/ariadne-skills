@@ -313,6 +313,19 @@ class AttemptArtifactTests(unittest.TestCase):
         self.assertIsNone(path)
         self.assertIn("started-marker download did not succeed", error or "")
 
+    def test_newest_report_for_same_agent_attempt_wins(self) -> None:
+        import attempt_artifacts
+
+        report_attempt, path, error = attempt_artifacts.select_newest_report_for_latest_agent(
+            started_attempts={1: "s1"},
+            reports_by_attempt={1: "fail-report", 2: "pass-report"},
+            source_agent_by_report={1: 1, 2: 1},
+            markers_download_ok=True,
+        )
+        self.assertIsNone(error)
+        self.assertEqual(report_attempt, 2)
+        self.assertEqual(path, "pass-report")
+
 
 class LoadReportEnvTests(unittest.TestCase):
     def test_picks_latest_started_attempt_and_validates_outcomes(self) -> None:
@@ -333,6 +346,7 @@ class LoadReportEnvTests(unittest.TestCase):
                         "paths_outcome": "success",
                         "agent_outcome": "failure",
                         "verify_outcome": "skipped",
+                        "source_agent_attempt": 1,
                     }
                 ),
                 encoding="utf-8",
@@ -343,6 +357,7 @@ class LoadReportEnvTests(unittest.TestCase):
                         "paths_outcome": "success",
                         "agent_outcome": "success",
                         "verify_outcome": "success",
+                        "source_agent_attempt": 2,
                         "evil": "$(curl evil)",
                     }
                 ),
@@ -362,6 +377,7 @@ class LoadReportEnvTests(unittest.TestCase):
                         "paths_outcome": "success",
                         "agent_outcome": "rm -rf /",
                         "verify_outcome": "failure",
+                        "source_agent_attempt": 1,
                     }
                 ),
                 encoding="utf-8",
@@ -404,6 +420,7 @@ class LoadReportEnvTests(unittest.TestCase):
                         "paths_outcome": "success",
                         "agent_outcome": "success",
                         "verify_outcome": "success",
+                        "source_agent_attempt": 1,
                     }
                 ),
                 encoding="utf-8",
@@ -423,7 +440,7 @@ class LoadReportEnvTests(unittest.TestCase):
             os.environ["DOWNLOAD_STARTED_OUTCOME"] = "success"
             os.environ["GITHUB_ENV"] = str(github_env)
             try:
-                self.assertEqual(load_report_env.main(), 0)
+                self.assertEqual(load_report_env.main(), 1)
             finally:
                 os.environ.pop("REPORT_ROOT", None)
                 os.environ.pop("GITHUB_RUN_ID", None)
@@ -439,7 +456,69 @@ class LoadReportEnvTests(unittest.TestCase):
                 )
             )
             self.assertEqual(selected["status"], "fail")
-            self.assertIn("latest start was attempt 2", selected["argent_detail"])
+            self.assertIn("latest agent attempt is 2", selected["argent_detail"])
+
+    def test_verifier_retry_picks_newest_report_for_same_agent(self) -> None:
+        import load_report_env
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_id = "55"
+            fail_report = root / f"test-bisect-report-android_native-{run_id}-1"
+            pass_report = root / f"test-bisect-report-android_native-{run_id}-2"
+            fail_report.mkdir()
+            pass_report.mkdir()
+            (root / f"test-bisect-started-android_native-{run_id}-1").mkdir()
+            (fail_report / "outcomes-android_native.json").write_text(
+                json.dumps(
+                    {
+                        "paths_outcome": "success",
+                        "agent_outcome": "success",
+                        "verify_outcome": "failure",
+                        "source_agent_attempt": 1,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (fail_report / "test-bisect-android-native.json").write_text(
+                json.dumps({"platform": "android_native", "status": "fail"}),
+                encoding="utf-8",
+            )
+            (pass_report / "outcomes-android_native.json").write_text(
+                json.dumps(
+                    {
+                        "paths_outcome": "success",
+                        "agent_outcome": "success",
+                        "verify_outcome": "success",
+                        "source_agent_attempt": 1,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (pass_report / "test-bisect-android-native.json").write_text(
+                json.dumps({"platform": "android_native", "status": "pass"}),
+                encoding="utf-8",
+            )
+            github_env = root / "github.env"
+            os.environ["REPORT_ROOT"] = str(root)
+            os.environ["GITHUB_RUN_ID"] = run_id
+            os.environ["DOWNLOAD_STARTED_OUTCOME"] = "success"
+            os.environ["GITHUB_ENV"] = str(github_env)
+            try:
+                self.assertEqual(load_report_env.main(), 1)  # expo cell missing → selection error
+            finally:
+                os.environ.pop("REPORT_ROOT", None)
+                os.environ.pop("GITHUB_RUN_ID", None)
+                os.environ.pop("DOWNLOAD_STARTED_OUTCOME", None)
+                os.environ.pop("GITHUB_ENV", None)
+            text = github_env.read_text(encoding="utf-8")
+            self.assertIn("VERIFY_OUTCOME_ANDROID_NATIVE=success", text)
+            selected = json.loads(
+                (root / "selected" / "test-bisect-android-native.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(selected["status"], "pass")
 
     def test_failed_marker_download_refuses_fallback(self) -> None:
         import load_report_env
@@ -455,6 +534,7 @@ class LoadReportEnvTests(unittest.TestCase):
                         "paths_outcome": "success",
                         "agent_outcome": "success",
                         "verify_outcome": "success",
+                        "source_agent_attempt": 1,
                     }
                 ),
                 encoding="utf-8",
@@ -465,7 +545,7 @@ class LoadReportEnvTests(unittest.TestCase):
             os.environ["DOWNLOAD_STARTED_OUTCOME"] = "failure"
             os.environ["GITHUB_ENV"] = str(github_env)
             try:
-                self.assertEqual(load_report_env.main(), 0)
+                self.assertEqual(load_report_env.main(), 1)
             finally:
                 os.environ.pop("REPORT_ROOT", None)
                 os.environ.pop("GITHUB_RUN_ID", None)

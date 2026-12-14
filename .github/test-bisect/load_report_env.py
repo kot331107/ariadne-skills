@@ -62,6 +62,22 @@ def _parse_outcomes(path: Path) -> dict[str, str]:
     return cleaned
 
 
+def _read_source_agent_attempt(outcomes_path: Path) -> int | None:
+    try:
+        data = json.loads(outcomes_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("source_agent_attempt")
+    if isinstance(raw, int) and raw > 0:
+        return raw
+    if isinstance(raw, str) and raw.strip().isdigit():
+        value = int(raw.strip())
+        return value if value > 0 else None
+    return None
+
+
 def _index_dirs(report_root: Path, run_id: str, pattern: re.Pattern[str]) -> dict[str, dict[int, Path]]:
     """Map app_id → {attempt: path} for artifact directories matching pattern."""
     found: dict[str, dict[int, Path]] = {app: {} for app in APP_IDS}
@@ -98,17 +114,23 @@ def select_report_dirs(
     """
     Choose a report directory per app.
 
-    Require the report for the latest started attempt when markers are known.
-    Fallback to an older report only after marker download succeeded and no start
-    was recorded for that cell.
+    Use the newest verification report whose source_agent_attempt matches the latest
+    agent start. Fallback requires a successful marker download.
     """
     reports = _index_dirs(report_root, run_id, REPORT_RE)
     started = _index_dirs(report_root, run_id, STARTED_RE)
     selected: dict[str, tuple[Path | None, dict[str, str] | None]] = {}
     for app_id in APP_IDS:
-        _attempt, report_dir, error = attempt_artifacts.select_matching_started_attempt(
+        source_by_report: dict[int, int] = {}
+        for report_attempt, report_dir in reports[app_id].items():
+            outcomes_path = report_dir / f"outcomes-{app_id}.json"
+            source = _read_source_agent_attempt(outcomes_path) if outcomes_path.is_file() else None
+            if source is not None:
+                source_by_report[report_attempt] = source
+        _report_attempt, report_dir, error = attempt_artifacts.select_newest_report_for_latest_agent(
             started_attempts=started[app_id],
-            artifact_attempts=reports[app_id],
+            reports_by_attempt=reports[app_id],
+            source_agent_by_report=source_by_report,
             markers_download_ok=markers_download_ok,
         )
         if error:
@@ -142,6 +164,7 @@ def main() -> int:
     )
 
     env_lines: list[str] = []
+    had_selection_error = False
     for app_id in APP_IDS:
         prefix = PREFIX[app_id]
         artifact_dir, synthetic = choices[app_id]
@@ -153,6 +176,7 @@ def main() -> int:
         dst_json = selected_root / PLATFORM_JSON[app_id]
 
         if synthetic is not None:
+            had_selection_error = True
             outcomes = {key: synthetic.get(key, "") for key in OUTCOME_KEYS}
             payload = {
                 "platform": app_id,
@@ -181,6 +205,11 @@ def main() -> int:
 
     with github_env.open("a", encoding="utf-8") as handle:
         handle.write("\n".join(env_lines) + "\n")
+
+    # Diagnostics are on GITHUB_ENV for the comment step; still fail the job when
+    # selection could not trust artifacts (e.g. marker download failure).
+    if had_selection_error or not markers_download_ok:
+        return 1
     return 0
 
 

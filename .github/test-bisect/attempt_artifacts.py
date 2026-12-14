@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select the attempt artifact that matches the latest started marker for a cell."""
+"""Select attempt artifacts using started markers and source-agent provenance."""
 
 from __future__ import annotations
 
@@ -11,11 +11,10 @@ def select_matching_started_attempt(
     markers_download_ok: bool,
 ) -> tuple[int | None, object | None, str | None]:
     """
-    Return (attempt, artifact, error).
+    Return (attempt, artifact, error) for agent artifacts.
 
     - Marker download must succeed before any fallback is allowed.
-    - When started markers exist, the artifact must match the latest started attempt
-      (not merely the current workflow attempt).
+    - When started markers exist, the artifact must match the latest started attempt.
     - When marker download succeeded and no starts are recorded, fall back to the
       latest artifact (cell was not re-driven).
     """
@@ -39,3 +38,48 @@ def select_matching_started_attempt(
         return latest, artifact_attempts[latest], None
 
     return None, None, "no started marker and no artifact available"
+
+
+def select_newest_report_for_latest_agent(
+    *,
+    started_attempts: dict[int, object],
+    reports_by_attempt: dict[int, object],
+    source_agent_by_report: dict[int, int],
+    markers_download_ok: bool,
+) -> tuple[int | None, object | None, str | None]:
+    """
+    Return (report_attempt, report, error).
+
+    Prefer the newest verification report whose ``source_agent_attempt`` matches the
+    latest agent start. That way a verifier-only retry (new report, same agent) wins
+    over the older failing report for the same agent attempt.
+    """
+    if not markers_download_ok:
+        return None, None, (
+            "started-marker download did not succeed; refusing to fall back to an older artifact"
+        )
+
+    if started_attempts:
+        latest_agent = max(started_attempts)
+    elif source_agent_by_report:
+        latest_agent = max(source_agent_by_report.values())
+    else:
+        if reports_by_attempt:
+            latest = max(reports_by_attempt)
+            return latest, reports_by_attempt[latest], None
+        return None, None, "no started marker and no report available"
+
+    candidates = {
+        report_attempt: reports_by_attempt[report_attempt]
+        for report_attempt, source in source_agent_by_report.items()
+        if source == latest_agent and report_attempt in reports_by_attempt
+    }
+    # Reports missing provenance cannot be trusted for this selection.
+    if not candidates:
+        return latest_agent, None, (
+            f"latest agent attempt is {latest_agent} but no verification report records "
+            f"source_agent_attempt={latest_agent}; refusing to reuse an older report"
+        )
+
+    report_attempt = max(candidates)
+    return report_attempt, candidates[report_attempt], None
