@@ -30,6 +30,35 @@ ACTIVITY_ARGENT_FLOW = "Tap shortcuts and Depth increment to exercise gestures."
 ACTIVITY_DEPTH_CHECKS = "Use Depth increment when validating interaction flows."
 
 
+def _mcp_event(
+    call_id: str,
+    tool_name: str,
+    args: dict,
+    *,
+    result_text: str = "ok",
+) -> dict:
+    return {
+        "type": "tool_call",
+        "subtype": "completed",
+        "call_id": call_id,
+        "tool_call": {
+            "mcpToolCall": {
+                "args": {
+                    "toolName": tool_name,
+                    "providerIdentifier": "argent",
+                    "args": args,
+                },
+                "result": {
+                    "success": {
+                        "content": [{"text": {"text": result_text}}],
+                        "isError": False,
+                    }
+                },
+            }
+        },
+    }
+
+
 class ParseIncrementTargetsTests(unittest.TestCase):
     def test_legacy_frame_and_tap(self) -> None:
         blob = 'button "Depth increment" (0.10,0.40,0.30,0.08) tap=(0.25,0.44)'
@@ -153,6 +182,87 @@ class ActivityTextFalsePositiveTests(unittest.TestCase):
 
         self.assertFalse(ok, detail)
         self.assertIn("no successful Argent execution of Depth increment", detail)
+        self.assertIn(f"no successful Argent launch of {verify.APP_PACKAGE}", detail)
+
+
+class DevBuildLaunchTests(unittest.TestCase):
+    def test_launch_tap_and_observe_passes(self) -> None:
+        tree = "\n".join(
+            [
+                'Button "Depth increment" [clickable] @(0.5,0.825)',
+                'StaticText "Depth value" value="0" @(0.5,0.812)',
+            ]
+        )
+        events = [
+            _mcp_event(
+                "0",
+                "launch-app",
+                {"udid": "emulator-5554", "bundleId": verify.APP_PACKAGE},
+            ),
+            _mcp_event("1", "describe", {"udid": "emulator-5554"}, result_text=tree),
+            _mcp_event(
+                "2",
+                "gesture-tap",
+                {"udid": "emulator-5554", "x": 0.5, "y": 0.825},
+                result_text=tree,
+            ),
+            _mcp_event(
+                "3",
+                "describe",
+                {"udid": "emulator-5554"},
+                result_text=tree + '\nStaticText "Depth value" value="1" @(0.5,0.812)',
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "trace.jsonl"
+            trace.write_text(
+                "\n".join(json.dumps(event) for event in events) + "\n",
+                encoding="utf-8",
+            )
+            ok, detail = verify.parse_trace(trace)
+        self.assertTrue(ok, detail)
+        self.assertIn(verify.APP_PACKAGE, detail)
+
+    def test_expo_go_launch_alone_fails(self) -> None:
+        tree = 'Button "Depth increment" [clickable] @(0.5,0.825)\nStaticText "Depth value" value="0" @(0.5,0.812)'
+        events = [
+            _mcp_event(
+                "0",
+                "launch-app",
+                {"udid": "emulator-5554", "bundleId": verify.EXPO_GO_PACKAGE},
+            ),
+            _mcp_event("1", "describe", {"udid": "emulator-5554"}, result_text=tree),
+            _mcp_event(
+                "2",
+                "gesture-tap",
+                {"udid": "emulator-5554", "x": 0.5, "y": 0.825},
+                result_text=tree,
+            ),
+            _mcp_event("3", "describe", {"udid": "emulator-5554"}, result_text=tree),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "trace.jsonl"
+            trace.write_text(
+                "\n".join(json.dumps(event) for event in events) + "\n",
+                encoding="utf-8",
+            )
+            ok, detail = verify.parse_trace(trace)
+        self.assertFalse(ok, detail)
+        self.assertIn(verify.EXPO_GO_PACKAGE, detail)
+        self.assertIn(verify.APP_PACKAGE, detail)
+
+
+class CommentTitleTests(unittest.TestCase):
+    def test_matrix_title_is_expo_development_build(self) -> None:
+        labels = [label for _, label in comment_result.PLATFORM_COLUMNS]
+        self.assertIn("Expo Development Build", labels)
+        body = comment_result.build_body(
+            android_native="skipped",
+            expo_rn="pass",
+            detail={},
+        )
+        self.assertIn("Expo Development Build", body)
+        self.assertNotIn("Expo Go", body)
 
 
 class CommentAuthorAllowlistTests(unittest.TestCase):

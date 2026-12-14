@@ -16,7 +16,7 @@ DEFAULT_BOT_AUTHOR = "github-actions[bot]"
 # Matrix columns (left → right). Values are cell labels for this run.
 PLATFORM_COLUMNS = (
     ("android_native", "Android native"),
-    ("expo_rn", "Expo / RN"),
+    ("expo_rn", "Expo Development Build"),
 )
 
 
@@ -52,7 +52,7 @@ def _load_detail() -> dict:
 
 
 def load_expo_rn_status() -> tuple[str, dict]:
-    """Return (status, detail) for the Expo / RN column from verify JSON + step outcomes."""
+    """Return (status, detail) for the Expo Development Build column from verify JSON + step outcomes."""
     detail = _load_detail()
     paths_outcome = (os.environ.get("PATHS_OUTCOME") or "").lower()
     agent_outcome = (os.environ.get("AGENT_OUTCOME") or "").lower()
@@ -61,9 +61,9 @@ def load_expo_rn_status() -> tuple[str, dict]:
 
     # Setup never reached a successful Prepare agent paths step.
     if paths_outcome in ("", "skipped", "failure", "cancelled"):
-        note = "setup failed before the Expo / RN run"
+        note = "setup failed before the Expo Development Build run"
         if bisect_result == "cancelled":
-            note = "bisect job was cancelled before the Expo / RN run"
+            note = "bisect job was cancelled before the Expo Development Build run"
         merged = {**detail, "argent_detail": detail.get("argent_detail") or note}
         return "error", merged
 
@@ -104,8 +104,8 @@ def build_body(*, android_native: str, expo_rn: str, detail: dict) -> str:
         "commit for a UI regression by rebuilding older revisions and replaying an "
         "Argent repro on device.",
         "",
-        "Current fixture: **Expo Go** on Android — tap `Depth increment` and check "
-        "that `Depth value` increases (**GOOD**) vs stays the same (**BAD**).",
+        "Current fixture: **Expo Development Build** on Android — tap `Depth increment` "
+        "and check that `Depth value` increases (**GOOD**) vs stays the same (**BAD**).",
         "",
         summary,
         "",

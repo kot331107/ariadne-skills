@@ -14,9 +14,9 @@ import { advanceDepth } from '../lib/depth';
 const logo = require('../../assets/images/ariadne-skills.jpg');
 
 const SHORTCUTS = [
-  { id: 'inbox', title: 'Inbox', detail: '8 unread', color: '#2563EB' },
-  { id: 'calendar', title: 'Calendar', detail: '2 today', color: '#22C55E' },
-  { id: 'notes', title: 'Notes', detail: '3 drafts', color: '#F59E0B' },
+  { id: 'inbox', title: 'Inbox', detail: '8 unread', color: '#4F46E5' },
+  { id: 'calendar', title: 'Calendar', detail: 'Today', color: '#22C55E' },
+  { id: 'notes', title: 'Notes', detail: 'Drafts', color: '#F59E0B' },
   { id: 'settings', title: 'Settings', detail: 'Account', color: '#A855F7' },
 ] as const;
 
@@ -45,9 +45,9 @@ export default function Index() {
             contentFit="cover"
             accessibilityLabel="Ariadne Skills logo"
           />
-          <Text style={styles.eyebrow}>Fixture app</Text>
+          <Text style={styles.eyebrow}>Development fixture</Text>
           <Text style={styles.subtitle}>
-            Sample desktop content for Expo Go checks on simulator and emulator.
+            Sample desktop content for development build checks on simulator and emulator.
           </Text>
         </View>
 
@@ -117,12 +117,12 @@ export default function Index() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#111827',
+    backgroundColor: '#0B1220',
   },
   content: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 22,
     paddingBottom: 36,
-    gap: 28,
+    gap: 30,
   },
   header: {
     gap: 8,
@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0B0F14',
   },
   eyebrow: {
-    color: '#BFDBFE',
+    color: '#93C5FD',
     fontSize: 13,
     fontWeight: '600',
     letterSpacing: 0.4,
@@ -196,11 +196,11 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: '#4B5563',
-    paddingVertical: 22,
+    paddingVertical: 24,
     gap: 6,
   },
   counterValue: {
-    color: '#F9FAFB',
+    color: '#FFFFFF',
     fontSize: 40,
     fontWeight: '700',
   },
@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1F2937',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#4B5563',
+    borderColor: '#6B7280',
     padding: 14,
     gap: 4,
   },
