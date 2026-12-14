@@ -98,6 +98,10 @@ jobs:
             platform_json_name: test-bisect-expo-rn.json
             app_package: com.ariadne.expoapp
             needs_yarn: true
+            # android/ is CNG/gitignored — key off JS lockfiles (Gradle deps track Expo/RN).
+            gradle_cache_dependency_path: |
+              fixture/fixtures/expo-app/package.json
+              fixture/fixtures/expo-app/yarn.lock
           - app_id: android_native
             label: Android native
             # Durable tag (survives squash/rebase + branch delete). Points at the sown bad tip.
@@ -106,6 +110,10 @@ jobs:
             platform_json_name: test-bisect-android-native.json
             app_package: com.ariadne.androidnative
             needs_yarn: false
+            gradle_cache_dependency_path: |
+              fixture/fixtures/android-native-app/**/*.gradle*
+              fixture/fixtures/android-native-app/**/gradle-wrapper.properties
+              fixture/fixtures/android-native-app/gradle.properties
     concurrency:
       group: test-bisect-${{ github.event.issue.number }}-${{ matrix.app_id }}
       cancel-in-progress: true
@@ -164,14 +172,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          # Persist ~/.gradle/caches + wrapper across runs. Without this, each Android
-          # bisect job cold-resolves Maven and can burn ~30m on 429s before the agent
-          # even starts bisecting. Expo cells skip the cache (no Gradle).
-          cache: ${{ matrix.app_id == 'android_native' && 'gradle' || '' }}
-          cache-dependency-path: |
-            fixture/fixtures/android-native-app/**/*.gradle*
-            fixture/fixtures/android-native-app/**/gradle-wrapper.properties
-            fixture/fixtures/android-native-app/gradle.properties
+          # Persist ~/.gradle/caches + wrapper for both cells. Cold Maven resolves
+          # (native install + Expo CNG after prebuild) can burn tens of minutes on 429s.
+          # Per-app cache-dependency-path keeps Expo and Android caches independent.
+          cache: gradle
+          cache-dependency-path: ${{ matrix.gradle_cache_dependency_path }}
 
       - name: Enable Corepack (Yarn 4)
         if: matrix.needs_yarn
@@ -235,14 +240,6 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash "${{ steps.paths.outputs.run_agent }}"
 
-      # continue-on-error lets staging run after a failed agent; this keeps the job red.
-      - name: Fail job if the agent failed
-        id: agent_gate
-        if: always() && steps.agent.outcome == 'failure'
-        run: |
-          echo "Agent step failed; keeping the job red after staging."
-          exit 1
-
       - name: Stage agent artifact
         if: always()
         env:
@@ -297,6 +294,25 @@ jobs:
           name: test-bisect-agent-${{ matrix.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: warn
           path: ${{ runner.temp }}/test-bisect-agent/
+
+      # continue-on-error lets staging/upload run first; this keeps the job red for both
+      # a non-zero Cursor CLI exit and a "success" exit that never wrote the culprit SHA.
+      - name: Fail job if the agent failed or culprit is missing
+        id: agent_gate
+        if: always()
+        env:
+          AGENT_OUTCOME: ${{ steps.agent.outcome }}
+          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
+        run: |
+          set -euo pipefail
+          if [[ "${AGENT_OUTCOME}" == "failure" ]]; then
+            echo "Agent step failed; keeping the job red after staging."
+            exit 1
+          fi
+          if [[ ! -f "${CULPRIT_FILE}" ]]; then
+            echo "Agent exited successfully but did not write ${CULPRIT_FILE}; keeping the job red after staging."
+            exit 1
+          fi
 
       - name: Upload bisect logs on failure
         if: failure()
