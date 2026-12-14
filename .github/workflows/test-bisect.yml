@@ -329,6 +329,15 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      - name: Download started markers (all attempts)
+        id: download_started
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: test-bisect-started-${{ matrix.app_id }}-${{ github.run_id }}-*
+          merge-multiple: false
+          path: ${{ runner.temp }}/test-bisect-started-artifacts
+
       - name: Download agent artifacts (all attempts)
         id: download_agent
         continue-on-error: true
@@ -340,51 +349,80 @@ jobs:
 
       - name: Select agent artifact for this attempt
         id: select_agent
-        if: always()
         env:
           APP_ID: ${{ matrix.app_id }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           AGENT_ROOT: ${{ runner.temp }}/test-bisect-agent-artifacts
+          STARTED_ROOT: ${{ runner.temp }}/test-bisect-started-artifacts
+          DOWNLOAD_AGENT_OUTCOME: ${{ steps.download_agent.outcome }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import os, re, sys
           from pathlib import Path
+
           app_id = os.environ["APP_ID"]
           run_id = os.environ["RUN_ID"]
           attempt = int(os.environ["RUN_ATTEMPT"])
-          root = Path(os.environ["AGENT_ROOT"])
-          pat = re.compile(
-              rf"^test-bisect-agent-{re.escape(app_id)}-{re.escape(run_id)}-(?P<attempt>\d+)$"
-          )
-          by_attempt = {}
-          if root.is_dir():
+          agent_root = Path(os.environ["AGENT_ROOT"])
+          started_root = Path(os.environ["STARTED_ROOT"])
+          download_outcome = (os.environ.get("DOWNLOAD_AGENT_OUTCOME") or "").lower()
+
+          def index(root: Path, kind: str) -> dict[int, Path]:
+              pat = re.compile(
+                  rf"^test-bisect-{kind}-{re.escape(app_id)}-{re.escape(run_id)}-(?P<attempt>\d+)$"
+              )
+              found: dict[int, Path] = {}
+              if not root.is_dir():
+                  return found
               for child in root.iterdir():
                   if not child.is_dir():
                       continue
-                  m = pat.match(child.name)
-                  if m:
-                      by_attempt[int(m.group("attempt"))] = child
-          # Prefer exact current attempt; otherwise latest (cell not re-run this attempt).
-          if attempt in by_attempt:
-              chosen = by_attempt[attempt]
-          elif by_attempt:
-              chosen = by_attempt[max(by_attempt)]
+                  match = pat.match(child.name)
+                  if match:
+                      found[int(match.group("attempt"))] = child
+              return found
+
+          agents = index(agent_root, "agent")
+          started = index(started_root, "started")
+          out = Path(os.environ["GITHUB_OUTPUT"])
+
+          def fail(message: str) -> None:
+              print(message, file=sys.stderr)
+              with out.open("a", encoding="utf-8") as fh:
+                  fh.write("agent_dir=\n")
+              raise SystemExit(1)
+
+          # Current attempt started (bisect began) but no agent upload → do not reuse older pass.
+          if attempt in started and attempt not in agents:
+              fail(
+                  f"{app_id}: attempt {attempt} started but no agent artifact was uploaded; "
+                  "refusing to verify against an older attempt"
+              )
+
+          if attempt in agents:
+              chosen = agents[attempt]
+          elif agents and attempt not in started:
+              # Cell was not re-run this attempt; reuse latest successful agent output.
+              chosen = agents[max(agents)]
           else:
               chosen = None
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              if chosen is None:
-                  print(f"No agent artifact for {app_id}", file=sys.stderr)
-                  fh.write("agent_dir=\n")
-              else:
-                  print(f"Using agent artifact {chosen}")
-                  fh.write(f"agent_dir={chosen}\n")
+
+          if chosen is None:
+              fail(
+                  f"No usable agent artifact for {app_id} "
+                  f"(download_agent={download_outcome or 'unknown'})"
+              )
+
+          print(f"Using agent artifact {chosen}")
+          with out.open("a", encoding="utf-8") as fh:
+              fh.write(f"agent_dir={chosen}\n")
           PY
 
       - name: Verify Expo expected SHA (trusted harness)
         id: verify_expo
-        if: always() && matrix.app_id == 'expo_rn' && steps.select_agent.outputs.agent_dir != ''
+        if: matrix.app_id == 'expo_rn'
         env:
           TEST_BISECT_TRACE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-cursor.stream.jsonl
           TEST_BISECT_CULPRIT_FILE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-culprit.txt
@@ -397,7 +435,7 @@ jobs:
 
       - name: Verify Android native expected SHA (trusted harness)
         id: verify_android
-        if: always() && matrix.app_id == 'android_native' && steps.select_agent.outputs.agent_dir != ''
+        if: matrix.app_id == 'android_native'
         env:
           TEST_BISECT_TRACE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-cursor.stream.jsonl
           TEST_BISECT_CULPRIT_FILE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-culprit.txt
@@ -414,6 +452,7 @@ jobs:
           APP_ID: ${{ matrix.app_id }}
           PLATFORM_JSON_NAME: ${{ matrix.platform_json_name }}
           AGENT_DIR: ${{ steps.select_agent.outputs.agent_dir }}
+          SELECT_OUTCOME: ${{ steps.select_agent.outcome }}
           VERIFY_EXPO: ${{ steps.verify_expo.outcome }}
           VERIFY_ANDROID: ${{ steps.verify_android.outcome }}
         run: |
@@ -435,6 +474,7 @@ jobs:
           from pathlib import Path
           app_id = os.environ["APP_ID"]
           agent_dir = (os.environ.get("AGENT_DIR") or "").strip()
+          select_outcome = (os.environ.get("SELECT_OUTCOME") or "").lower()
           paths_outcome = ""
           agent_outcome = ""
           if agent_dir:
@@ -443,10 +483,33 @@ jobs:
                   data = json.loads(meta.read_text(encoding="utf-8"))
                   paths_outcome = str(data.get("paths_outcome") or "")
                   agent_outcome = str(data.get("agent_outcome") or "")
+          verify_outcome = os.environ.get("VERIFY_OUTCOME", "")
+          # Missing/unusable agent artifact must not look like a skipped-but-green verify.
+          if select_outcome == "failure" or not agent_dir:
+              paths_outcome = paths_outcome or "failure"
+              agent_outcome = agent_outcome or "failure"
+              verify_outcome = "failure"
+              platform_path = Path(os.environ["RUNNER_TEMP"]) / "test-bisect-report" / os.environ["PLATFORM_JSON_NAME"]
+              if not platform_path.is_file():
+                  platform_path.write_text(
+                      json.dumps(
+                          {
+                              "platform": app_id,
+                              "status": "fail",
+                              "argent_ok": False,
+                              "sha_ok": False,
+                              "argent_detail": "missing agent artifact for verification",
+                              "reported": None,
+                          },
+                          indent=2,
+                      )
+                      + "\n",
+                      encoding="utf-8",
+                  )
           payload = {
               "paths_outcome": paths_outcome,
               "agent_outcome": agent_outcome,
-              "verify_outcome": os.environ.get("VERIFY_OUTCOME", ""),
+              "verify_outcome": verify_outcome,
           }
           root = Path(os.environ["RUNNER_TEMP"]) / "test-bisect-report"
           (root / f"outcomes-{app_id}.json").write_text(
