@@ -53,7 +53,7 @@ jobs:
 
     steps:
       - name: Checkout fixture history at known-bad tip
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ env.BAD_TIP }}
           fetch-depth: 1
@@ -62,12 +62,12 @@ jobs:
 
       - name: Set up Node.js
         if: matrix.needs_yarn
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
