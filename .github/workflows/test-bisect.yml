@@ -218,9 +218,18 @@ jobs:
           TEST_BISECT_PLATFORM_JSON: ${{ steps.paths.outputs.platform_json }}
           TEST_BISECT_PLATFORM: ${{ matrix.app_id }}
           TEST_BISECT_APP_PACKAGE: ${{ matrix.app_package }}
-          # Map per-app secret into the shared verify env name (dynamic secret keys are not allowed).
-          TEST_BISECT_EXPECTED_SHA: ${{ matrix.app_id == 'android_native' && secrets.TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE || secrets.TEST_BISECT_EXPECTED_SHA }}
-        run: python3 "${{ steps.paths.outputs.verify_py }}"
+          APP_ID: ${{ matrix.app_id }}
+          # Pass both secrets; pick in-shell so an empty Android secret cannot fall through to Expo.
+          EXPECTED_SHA_EXPO_RN: ${{ secrets.TEST_BISECT_EXPECTED_SHA }}
+          EXPECTED_SHA_ANDROID_NATIVE: ${{ secrets.TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE }}
+        run: |
+          set -euo pipefail
+          if [[ "${APP_ID}" == "android_native" ]]; then
+            export TEST_BISECT_EXPECTED_SHA="${EXPECTED_SHA_ANDROID_NATIVE}"
+          else
+            export TEST_BISECT_EXPECTED_SHA="${EXPECTED_SHA_EXPO_RN}"
+          fi
+          python3 "${{ steps.paths.outputs.verify_py }}"
 
       # continue-on-error lets verify run after a failed agent; this keeps the job red.
       - name: Fail job if the agent failed
@@ -331,6 +340,7 @@ jobs:
               echo "VERIFY_OUTCOME_ANDROID_NATIVE=${verify_outcome:-}"
             } >> "$GITHUB_ENV"
           fi
+
       - name: Post platform result matrix on the PR
         env:
           GITHUB_TOKEN: ${{ github.token }}

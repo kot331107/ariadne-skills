@@ -1,7 +1,7 @@
 # ariadne-skills
 
 - `skills/` holds publishable skills.
-- `fixtures/` holds test apps used to exercise skills (e.g. `fixtures/expo-app/`).
+- `fixtures/` holds test apps used to exercise skills (`fixtures/expo-app/`, `fixtures/android-native-app/`).
 
 ## Git
 
