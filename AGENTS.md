@@ -3,6 +3,10 @@
 - `skills/` holds publishable skills.
 - `fixtures/` holds test apps used to exercise skills (e.g. `fixtures/expo-app/`).
 
+## Git
+
+- **Do not commit or push to `main` directly.** If the current branch is `main`, create/switch to a dedicated branch first, then commit and open a PR from there.
+
 ## `search-first-bad-commit` fixtures
 
 When adding a **new fixture / app** for this skill (or a new platform matrix cell that uses its own history):
