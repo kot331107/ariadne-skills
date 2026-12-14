@@ -17,13 +17,23 @@ You are running a non-interactive CI bisect. Do not ask questions. Use the fixed
 |---|---|
 | platform | `android` |
 | app | `fixtures/android-native-app` |
-| bad_commit | `1280b64059460f0476457e8300266811b43f1be7` |
-| good_commit | `1ac63877fbcbc66ceb9eeeeef42df7b1c1be735b` |
+| bad_commit | `1280b64059460f0476457e8300266811b43f1be7` (`fixture/android-native-app/bad-tip`) |
+| good_commit | `1ac63877fbcbc66ceb9eeeeef42df7b1c1be735b` (`fixture/android-native-app/good-bound`) |
 | app_state | `fresh` |
 | workspace | `in-place` (inside `{{FIXTURE_ROOT}}` only) |
 | home_screen_element | `Depth increment` |
 | runs_per_commit | `1` |
+| max_steps | `0` (do **not** run the skill’s backward search) |
 | criteria | On a fresh Home screen, note the value shown by accessibility label `Depth value`, then tap accessibility label `Depth increment`. **GOOD:** the Depth value increases by 1. **BAD:** the Depth value stays the same. |
+
+## Hard search range (do not leave)
+
+- **Lower bound (inclusive):** `good_commit` / `fixture/android-native-app/good-bound`
+- **Upper bound (inclusive):** `bad_commit` / `fixture/android-native-app/bad-tip`
+- Only test commits reachable by `git rev-list --first-parent good_commit..bad_commit` (plus `good_commit` itself when verifying the known-good bound).
+- **Never** check out, build, or judge any commit **before** `good_commit`. The app does not exist (or is not this fixture) outside this range; leaving it will break the run.
+- **Never** clear `good_commit` or start the skill’s backward / week-based search. If `good_commit` is not GOOD, or `bad_commit` is not BAD, **stop** and write nothing to `{{CULPRIT_FILE}}`.
+- `git bisect start --first-parent` must use exactly these two SHAs as the bounds.
 
 ## Environment already prepared
 

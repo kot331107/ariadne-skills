@@ -13,7 +13,7 @@ When adding a **new fixture / app** for this skill (or a new platform matrix cel
 
 1. **Sow a short linear history** of about **10–15 commits** on a dedicated tip the CI can check out. Keep that range stable for the test flow (known-good bound → known-bad tip), not “whatever HEAD is.”
 2. **Plant one intentional UI regression** in that history (the hidden first-bad commit). The agent must find it via Argent + bisect; do not put the culprit SHA in the prompt, skill, or fixture docs.
-3. **Encode the search range in the CI harness** for that app (prompt / workflow env): fixed `good_commit` and `bad_commit` (or tip) spanning those ~10–15 commits.
+3. **Encode the search range in the CI harness** for that app (prompt / workflow env): fixed `good_commit` and `bad_commit` (or tip) spanning those ~10–15 commits. The prompt must treat those as **hard bounds** (no backward search / `max_steps: 0`); commits before the good bound often lack the fixture app and will confuse the agent.
 4. **Store the expected culprit SHA in a GitHub Actions secret** so `verify.py` can check the agent’s answer without exposing it to the agent.
 5. **Keep the range reachable after merge.** Prefer a **merge commit** (not squash/rebase) into `main`, and publish **permanent tags** for both bounds so humans (and CI) can find them without digging through prompts:
 
