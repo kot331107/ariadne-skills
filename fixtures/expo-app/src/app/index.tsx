@@ -120,7 +120,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#111827',
   },
   content: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 22,
     paddingBottom: 36,
     gap: 28,
   },
