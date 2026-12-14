@@ -21,6 +21,9 @@ on:
 
 jobs:
   warm:
+    # workflow_dispatch can target any branch/tag; only main’s cache scope is
+    # restored by @test-bisect. Skip (don’t “succeed while cold”) on other refs.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
