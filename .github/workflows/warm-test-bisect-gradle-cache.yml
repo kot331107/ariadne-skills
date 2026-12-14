@@ -53,7 +53,7 @@ jobs:
 
     steps:
       - name: Checkout fixture history at known-bad tip
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ env.BAD_TIP }}
           fetch-depth: 1
@@ -62,20 +62,24 @@ jobs:
 
       - name: Set up Node.js
         if: matrix.needs_yarn
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
           cache: gradle
           cache-dependency-path: ${{ matrix.gradle_cache_dependency_path }}
 
+      # @v3 still installs the removed `tools` package (sdkmanager exit 1).
+      # @v4 defaults to platform-tools only; add API 35 bits both fixtures need.
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
 
       - name: Enable Corepack (Yarn 4)
         if: matrix.needs_yarn
