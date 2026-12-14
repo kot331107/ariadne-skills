@@ -143,7 +143,7 @@ fun HomeScreen() {
                             role = Role.Button
                             contentDescription = "Depth increment"
                         }
-                        .padding(20.dp),
+                        .padding(vertical = 24.dp, horizontal = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
