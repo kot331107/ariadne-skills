@@ -1,7 +1,11 @@
 # ariadne-skills
 
 - `skills/` holds publishable skills.
-- `fixtures/` holds test apps used to exercise skills (e.g. `fixtures/expo-app/`).
+- `fixtures/` holds test apps used to exercise skills (`fixtures/expo-app/`, `fixtures/android-native-app/`).
+
+## Git
+
+- **Do not commit or push to `main` directly.** If the current branch is `main`, create/switch to a dedicated branch first, then commit and open a PR from there.
 
 ## `search-first-bad-commit` fixtures
 
@@ -11,6 +15,7 @@ When adding a **new fixture / app** for this skill (or a new platform matrix cel
 2. **Plant one intentional UI regression** in that history (the hidden first-bad commit). The agent must find it via Argent + bisect; do not put the culprit SHA in the prompt, skill, or fixture docs.
 3. **Encode the search range in the CI harness** for that app (prompt / workflow env): fixed `good_commit` and `bad_commit` (or tip) spanning those ~10–15 commits.
 4. **Store the expected culprit SHA in a GitHub Actions secret** so `verify.py` can check the agent’s answer without exposing it to the agent.
+5. **Keep the tip reachable after merge.** Prefer a **merge commit** (not squash/rebase) into `main`, and/or publish a **permanent tag** for the known-bad tip (e.g. `fixture/android-native-app/bad-tip`) that CI checks out. Squash + deleting the feature branch can drop the original SHAs from `main` history while prompts still pin them.
 
 ### Secrets: one per app (preferred)
 
@@ -18,7 +23,7 @@ Use **one repository secret per fixture/app**, not a single multi-hash blob:
 
 | Pattern | Example |
 | --- | --- |
-| `TEST_BISECT_EXPECTED_SHA_<APP>` | `TEST_BISECT_EXPECTED_SHA` (current Expo Development Build), later e.g. `TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE` |
+| `TEST_BISECT_EXPECTED_SHA_<APP>` | `TEST_BISECT_EXPECTED_SHA` (Expo Development Build), `TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE` (Android native Compose) |
 
 **Why not one JSON collection of all hashes:** a shared secret is harder to rotate per app, easier to mis-key in the workflow, and couples unrelated fixtures. One secret per app matches the existing Expo Development Build setup and keeps each matrix cell’s wiring obvious.
 
