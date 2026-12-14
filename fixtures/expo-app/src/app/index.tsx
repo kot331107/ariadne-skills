@@ -196,7 +196,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: '#4B5563',
-    paddingVertical: 22,
+    paddingVertical: 24,
     gap: 6,
   },
   counterValue: {
