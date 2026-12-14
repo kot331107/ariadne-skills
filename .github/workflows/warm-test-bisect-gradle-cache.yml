@@ -1,9 +1,11 @@
 name: warm-test-bisect-gradle-cache
 
-# Trusted writers for the Gradle caches that test-bisect restores.
-# issue_comment runs are cache-mode: read on the default branch scope, so without
-# this workflow the Expo (and Android) setup-java keys stay cold forever.
-# Keep matrix.gradle_cache_dependency_path identical to test-bisect.yml.
+# Trusted writers for the Gradle caches that test-bisect restores on main's
+# cache scope. issue_comment is cache-mode: read and cannot save; tag-triggered
+# runs would save under the tag ref and would not be visible to @test-bisect.
+# After moving fixture/*/bad-tip (or changing Gradle-relevant fixture deps without
+# a matching main path push), run this workflow via Actions → workflow_dispatch
+# on main. Keep matrix.gradle_cache_dependency_path identical to test-bisect.yml.
 
 on:
   push:
@@ -15,9 +17,6 @@ on:
       - "fixtures/android-native-app/**/gradle-wrapper.properties"
       - "fixtures/android-native-app/gradle.properties"
       - ".github/workflows/warm-test-bisect-gradle-cache.yml"
-    tags:
-      - "fixture/expo-app/bad-tip"
-      - "fixture/android-native-app/bad-tip"
   workflow_dispatch:
 
 jobs:

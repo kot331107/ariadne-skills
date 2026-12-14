@@ -83,8 +83,8 @@ jobs:
     needs: acknowledge
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    # issue_comment is a low-trust trigger: restore caches written by
-    # warm-test-bisect-gradle-cache.yml (push/tag/dispatch); do not attempt saves.
+    # issue_comment is a low-trust trigger: restore caches written on main by
+    # warm-test-bisect-gradle-cache.yml (push to main / workflow_dispatch); do not save.
     cache-mode: read
     # Read-only token while Cursor runs unsandboxed against the PR skill checkout.
     # Expected-SHA secrets must NOT be present on this job (agent can rewrite files).
