@@ -90,7 +90,7 @@ jobs:
         include:
           - app_id: expo_rn
             label: Expo Development Build
-            bad_tip: bb63b9a85248ed80d36cd69abc715e94b6e69c9d
+            bad_tip: fixture/expo-app/bad-tip
             prompt: prompt-expo-dev-build.md
             platform_json_name: test-bisect-expo-rn.json
             app_package: com.ariadne.expoapp
