@@ -89,7 +89,7 @@ fun HomeScreen() {
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Text(
-                    text = "Development fixture",
+                    text = "Native development fixture",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
