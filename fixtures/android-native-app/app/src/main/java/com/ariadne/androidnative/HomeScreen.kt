@@ -94,7 +94,7 @@ fun HomeScreen() {
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Sample desktop content for native Android skill checks on emulator.",
+                    text = "Sample desktop content for native Android skill checks on emulator and device.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
