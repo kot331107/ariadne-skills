@@ -147,7 +147,40 @@ def load_android_native_status() -> tuple[str, dict]:
     )
 
 
-def build_body(*, android_native: str, expo_rn: str, detail: dict) -> str:
+def _append_platform_diagnostics(lines: list[str], *, label: str, status: str, detail: dict) -> None:
+    """Append per-fixture diagnostics so one cell cannot hide another."""
+    if status == "skipped" and not detail:
+        return
+    lines.append(f"### {label}")
+    lines.append("")
+    lines.append(f"Status: {cell_label(status)}")
+    reported = detail.get("reported")
+    if isinstance(reported, str) and reported:
+        lines.append(f"Reported culprit: `{reported}`")
+    argent_detail = detail.get("argent_detail")
+    if isinstance(argent_detail, str) and argent_detail:
+        lines.append(f"Argent: {argent_detail}")
+    error = detail.get("error")
+    if isinstance(error, str) and error:
+        lines.append(f"Note: {error}")
+    lines.append("")
+
+
+def build_body(
+    *,
+    android_native: str,
+    expo_rn: str,
+    android_detail: dict | None = None,
+    expo_detail: dict | None = None,
+    detail: dict | None = None,
+) -> str:
+    # `detail` kept for older unit tests; prefer per-platform detail dicts.
+    android_detail = android_detail if isinstance(android_detail, dict) else {}
+    expo_detail = expo_detail if isinstance(expo_detail, dict) else {}
+    if detail and not android_detail and not expo_detail:
+        # Legacy single-detail callers (Expo-only era).
+        expo_detail = detail
+
     run_url = (os.environ.get("RUN_URL") or "").strip()
     head_sha = (os.environ.get("HEAD_SHA") or "").strip()
     headers = [label for _, label in PLATFORM_COLUMNS]
@@ -180,12 +213,19 @@ def build_body(*, android_native: str, expo_rn: str, detail: dict) -> str:
     ]
     if head_sha:
         lines.append(f"PR head: `{head_sha}`")
-    reported = detail.get("reported")
-    if isinstance(reported, str) and reported:
-        lines.append(f"Reported culprit: `{reported}`")
-    argent_detail = detail.get("argent_detail")
-    if isinstance(argent_detail, str) and argent_detail:
-        lines.append(f"Argent: {argent_detail}")
+        lines.append("")
+    _append_platform_diagnostics(
+        lines,
+        label="Android native",
+        status=android_native,
+        detail=android_detail,
+    )
+    _append_platform_diagnostics(
+        lines,
+        label="Expo Development Build",
+        status=expo_rn,
+        detail=expo_detail,
+    )
     if run_url:
         lines.append(f"[Workflow run]({run_url})")
     lines.append("")
@@ -282,26 +322,14 @@ def post_or_update(body: str) -> None:
     print(f"Created test-bisect comment {comment_id}")
 
 
-def _merge_details(*details: dict) -> dict:
-    """Prefer the first detail that has a reported SHA; else first non-empty."""
-    for detail in details:
-        reported = detail.get("reported")
-        if isinstance(reported, str) and reported:
-            return detail
-    for detail in details:
-        if detail:
-            return detail
-    return {}
-
-
 def main() -> int:
     expo_status, expo_detail = load_expo_rn_status()
     android_status, android_detail = load_android_native_status()
-    detail = _merge_details(expo_detail, android_detail)
     body = build_body(
         android_native=android_status,
         expo_rn=expo_status,
-        detail=detail if isinstance(detail, dict) else {},
+        android_detail=android_detail if isinstance(android_detail, dict) else {},
+        expo_detail=expo_detail if isinstance(expo_detail, dict) else {},
     )
     print(body)
     try:

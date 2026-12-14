@@ -15,6 +15,7 @@ When adding a **new fixture / app** for this skill (or a new platform matrix cel
 2. **Plant one intentional UI regression** in that history (the hidden first-bad commit). The agent must find it via Argent + bisect; do not put the culprit SHA in the prompt, skill, or fixture docs.
 3. **Encode the search range in the CI harness** for that app (prompt / workflow env): fixed `good_commit` and `bad_commit` (or tip) spanning those ~10–15 commits.
 4. **Store the expected culprit SHA in a GitHub Actions secret** so `verify.py` can check the agent’s answer without exposing it to the agent.
+5. **Keep the tip reachable after merge.** Prefer a **merge commit** (not squash/rebase) into `main`, and/or publish a **permanent tag** for the known-bad tip (e.g. `fixture/android-native-app/bad-tip`) that CI checks out. Squash + deleting the feature branch can drop the original SHAs from `main` history while prompts still pin them.
 
 ### Secrets: one per app (preferred)
 

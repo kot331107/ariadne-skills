@@ -96,7 +96,8 @@ jobs:
             needs_yarn: true
           - app_id: android_native
             label: Android native
-            bad_tip: 1280b64059460f0476457e8300266811b43f1be7
+            # Durable tag (survives squash/rebase + branch delete). Points at the sown bad tip.
+            bad_tip: fixture/android-native-app/bad-tip
             prompt: prompt-android-native.md
             platform_json_name: test-bisect-android-native.json
             app_package: com.ariadne.androidnative
@@ -219,16 +220,24 @@ jobs:
           TEST_BISECT_PLATFORM: ${{ matrix.app_id }}
           TEST_BISECT_APP_PACKAGE: ${{ matrix.app_package }}
           APP_ID: ${{ matrix.app_id }}
-          # Pass both secrets; pick in-shell so an empty Android secret cannot fall through to Expo.
+          # Explicit per-cell mapping only — never `secret_a && … || secret_b` (empty unset
+          # secrets are falsy and would silently select the other app's expected SHA).
           EXPECTED_SHA_EXPO_RN: ${{ secrets.TEST_BISECT_EXPECTED_SHA }}
           EXPECTED_SHA_ANDROID_NATIVE: ${{ secrets.TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE }}
         run: |
           set -euo pipefail
-          if [[ "${APP_ID}" == "android_native" ]]; then
-            export TEST_BISECT_EXPECTED_SHA="${EXPECTED_SHA_ANDROID_NATIVE}"
-          else
-            export TEST_BISECT_EXPECTED_SHA="${EXPECTED_SHA_EXPO_RN}"
-          fi
+          case "${APP_ID}" in
+            android_native)
+              export TEST_BISECT_EXPECTED_SHA="${EXPECTED_SHA_ANDROID_NATIVE-}"
+              ;;
+            expo_rn)
+              export TEST_BISECT_EXPECTED_SHA="${EXPECTED_SHA_EXPO_RN-}"
+              ;;
+            *)
+              echo "Unknown APP_ID=${APP_ID}" >&2
+              exit 1
+              ;;
+          esac
           python3 "${{ steps.paths.outputs.verify_py }}"
 
       # continue-on-error lets verify run after a failed agent; this keeps the job red.
@@ -256,12 +265,19 @@ jobs:
           if [[ -n "${PLATFORM_JSON}" && -f "${PLATFORM_JSON}" ]]; then
             cp "${PLATFORM_JSON}" "${RUNNER_TEMP}/test-bisect-report/${PLATFORM_JSON_NAME}"
           fi
-          # Per-cell step outcomes for the report job (matrix outputs are not mergeable).
-          {
-            echo "paths_outcome=${PATHS_OUTCOME}"
-            echo "agent_outcome=${AGENT_OUTCOME}"
-            echo "verify_outcome=${VERIFY_OUTCOME}"
-          } > "${RUNNER_TEMP}/test-bisect-report/outcomes-${APP_ID}.env"
+          # Per-cell step outcomes as JSON (report job parses as data — never `source`).
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          app_id = os.environ["APP_ID"]
+          payload = {
+              "paths_outcome": os.environ.get("PATHS_OUTCOME", ""),
+              "agent_outcome": os.environ.get("AGENT_OUTCOME", ""),
+              "verify_outcome": os.environ.get("VERIFY_OUTCOME", ""),
+          }
+          path = Path(os.environ["RUNNER_TEMP"]) / "test-bisect-report" / f"outcomes-{app_id}.json"
+          path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+          PY
 
       - name: Set report artifact name
         id: report_artifact_name
@@ -306,40 +322,27 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Download report artifacts
+      - name: Download report artifacts (all attempts in this run)
         id: download
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          pattern: test-bisect-report-*-${{ github.run_id }}-${{ github.run_attempt }}
-          merge-multiple: true
+          # Include every run_attempt so "Re-run failed jobs" still sees the cell that
+          # passed on an earlier attempt. load_report_env.py picks the latest per app.
+          pattern: test-bisect-report-*-${{ github.run_id }}-*
+          merge-multiple: false
           path: ${{ runner.temp }}/test-bisect-report
 
       - name: Load per-cell outcomes
         id: outcomes
         if: always()
+        env:
+          REPORT_ROOT: ${{ runner.temp }}/test-bisect-report
+          GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          REPORT_DIR="${RUNNER_TEMP}/test-bisect-report"
-          ls -la "${REPORT_DIR}" || true
-          if [[ -f "${REPORT_DIR}/outcomes-expo_rn.env" ]]; then
-            # shellcheck disable=SC1090
-            source "${REPORT_DIR}/outcomes-expo_rn.env"
-            {
-              echo "PATHS_OUTCOME_EXPO_RN=${paths_outcome:-}"
-              echo "AGENT_OUTCOME_EXPO_RN=${agent_outcome:-}"
-              echo "VERIFY_OUTCOME_EXPO_RN=${verify_outcome:-}"
-            } >> "$GITHUB_ENV"
-          fi
-          if [[ -f "${REPORT_DIR}/outcomes-android_native.env" ]]; then
-            # shellcheck disable=SC1090
-            source "${REPORT_DIR}/outcomes-android_native.env"
-            {
-              echo "PATHS_OUTCOME_ANDROID_NATIVE=${paths_outcome:-}"
-              echo "AGENT_OUTCOME_ANDROID_NATIVE=${agent_outcome:-}"
-              echo "VERIFY_OUTCOME_ANDROID_NATIVE=${verify_outcome:-}"
-            } >> "$GITHUB_ENV"
-          fi
+          ls -laR "${REPORT_ROOT}" || true
+          python3 .github/test-bisect/load_report_env.py
 
       - name: Post platform result matrix on the PR
         env:
@@ -349,6 +352,5 @@ jobs:
           PR_NUMBER: ${{ github.event.issue.number }}
           HEAD_SHA: ${{ needs.acknowledge.outputs.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          TEST_BISECT_EXPO_RN_JSON: ${{ runner.temp }}/test-bisect-report/test-bisect-expo-rn.json
-          TEST_BISECT_ANDROID_NATIVE_JSON: ${{ runner.temp }}/test-bisect-report/test-bisect-android-native.json
+          # Paths / outcomes are set on GITHUB_ENV by load_report_env.py.
         run: python3 .github/test-bisect/comment-result.py
