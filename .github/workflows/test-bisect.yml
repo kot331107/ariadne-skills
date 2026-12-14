@@ -83,6 +83,9 @@ jobs:
     needs: acknowledge
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    # issue_comment is a low-trust trigger: restore caches written by
+    # warm-test-bisect-gradle-cache.yml (push/tag/dispatch); do not attempt saves.
+    cache-mode: read
     # Read-only token while Cursor runs unsandboxed against the PR skill checkout.
     # Expected-SHA secrets must NOT be present on this job (agent can rewrite files).
     permissions:
@@ -172,9 +175,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          # Persist ~/.gradle/caches + wrapper for both cells. Cold Maven resolves
-          # (native install + Expo CNG after prebuild) can burn tens of minutes on 429s.
-          # Per-app cache-dependency-path keeps Expo and Android caches independent.
+          # Restore ~/.gradle/caches + wrapper (keys written by warm-test-bisect-gradle-cache).
+          # Per-app cache-dependency-path must stay in sync with that trusted workflow.
           cache: gradle
           cache-dependency-path: ${{ matrix.gradle_cache_dependency_path }}
 
@@ -295,8 +297,8 @@ jobs:
           if-no-files-found: warn
           path: ${{ runner.temp }}/test-bisect-agent/
 
-      # continue-on-error lets staging/upload run first; this keeps the job red for both
-      # a non-zero Cursor CLI exit and a "success" exit that never wrote the culprit SHA.
+      # continue-on-error lets staging/upload run first; this keeps the job red for a
+      # non-zero CLI exit, a success exit with no culprit, or a skipped agent (setup fail).
       - name: Fail job if the agent failed or culprit is missing
         id: agent_gate
         if: always()
@@ -309,10 +311,15 @@ jobs:
             echo "Agent step failed; keeping the job red after staging."
             exit 1
           fi
-          if [[ ! -f "${CULPRIT_FILE}" ]]; then
-            echo "Agent exited successfully but did not write ${CULPRIT_FILE}; keeping the job red after staging."
-            exit 1
+          if [[ "${AGENT_OUTCOME}" == "success" ]]; then
+            if [[ ! -f "${CULPRIT_FILE}" ]]; then
+              echo "Agent exited successfully but did not write ${CULPRIT_FILE}; keeping the job red after staging."
+              exit 1
+            fi
+            exit 0
           fi
+          echo "Agent step did not run (outcome=${AGENT_OUTCOME}); keeping the job red after staging."
+          exit 1
 
       - name: Upload bisect logs on failure
         if: failure()
