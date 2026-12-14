@@ -1,0 +1,99 @@
+name: warm-test-bisect-gradle-cache
+
+# Trusted writers for the Gradle caches that test-bisect restores on main's
+# cache scope. issue_comment is cache-mode: read and cannot save; tag-triggered
+# runs would save under the tag ref and would not be visible to @test-bisect.
+# After moving fixture/*/bad-tip (or changing Gradle-relevant fixture deps without
+# a matching main path push), run this workflow via Actions → workflow_dispatch
+# on main. Keep matrix.gradle_cache_dependency_path identical to test-bisect.yml.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "fixtures/expo-app/package.json"
+      - "fixtures/expo-app/yarn.lock"
+      - "fixtures/android-native-app/**/*.gradle*"
+      - "fixtures/android-native-app/**/gradle-wrapper.properties"
+      - "fixtures/android-native-app/gradle.properties"
+      - ".github/workflows/warm-test-bisect-gradle-cache.yml"
+  workflow_dispatch:
+
+jobs:
+  warm:
+    # workflow_dispatch can target any branch/tag; only main’s cache scope is
+    # restored by @test-bisect. Skip (don’t “succeed while cold”) on other refs.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app_id: expo_rn
+            label: Expo Development Build
+            bad_tip: fixture/expo-app/bad-tip
+            needs_yarn: true
+            # Must match test-bisect.yml (checkout path: fixture/).
+            gradle_cache_dependency_path: |
+              fixture/fixtures/expo-app/package.json
+              fixture/fixtures/expo-app/yarn.lock
+          - app_id: android_native
+            label: Android native
+            bad_tip: fixture/android-native-app/bad-tip
+            needs_yarn: false
+            gradle_cache_dependency_path: |
+              fixture/fixtures/android-native-app/**/*.gradle*
+              fixture/fixtures/android-native-app/**/gradle-wrapper.properties
+              fixture/fixtures/android-native-app/gradle.properties
+    env:
+      BAD_TIP: ${{ matrix.bad_tip }}
+
+    steps:
+      - name: Checkout fixture history at known-bad tip
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BAD_TIP }}
+          fetch-depth: 1
+          path: fixture
+          persist-credentials: false
+
+      - name: Set up Node.js
+        if: matrix.needs_yarn
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: ${{ matrix.gradle_cache_dependency_path }}
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Enable Corepack (Yarn 4)
+        if: matrix.needs_yarn
+        run: corepack enable
+
+      - name: Warm Expo Gradle deps (prebuild + assembleDebug)
+        if: matrix.app_id == 'expo_rn'
+        working-directory: fixture/fixtures/expo-app
+        run: |
+          set -euo pipefail
+          yarn install --immutable
+          yarn expo prebuild --clean --platform android
+          cd android
+          ./gradlew :app:assembleDebug --console=plain
+
+      - name: Warm Android native Gradle deps (assembleDebug)
+        if: matrix.app_id == 'android_native'
+        working-directory: fixture/fixtures/android-native-app
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug --console=plain

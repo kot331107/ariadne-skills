@@ -13,7 +13,7 @@ jobs:
       github.event.issue.pull_request &&
       contains(github.event.comment.body, '@test-bisect')
     runs-on: ubuntu-latest
-    # Reaction + PR metadata. Soft-fail eyes so a 403 cannot block the bisect job.
+    # PR metadata + start reply. Soft-fail the reply so a 403 cannot block bisect.
     permissions:
       contents: read
       issues: write
@@ -58,21 +58,24 @@ jobs:
           echo "Fork PRs are not supported for test-bisect (secrets stay on the base repo)."
           exit 1
 
-      - name: React with eyes
+      - name: Reply with workflow run link
         continue-on-error: true
         uses: actions/github-script@v8
         with:
           script: |
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            // Same PR conversation as the @test-bisect comment that triggered this run.
+            const body = `Test Bisect started. [View workflow run](${runUrl}).`;
             try {
-              await github.rest.reactions.createForIssueComment({
+              await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                comment_id: context.payload.comment.id,
-                content: 'eyes',
+                issue_number: context.issue.number,
+                body,
               });
             } catch (error) {
               core.warning(
-                `Could not add eyes reaction (${error.status || 'unknown'}): ${error.message}. Continuing.`
+                `Could not post workflow-run reply (${error.status || 'unknown'}): ${error.message}. Continuing.`
               );
             }
 
@@ -80,6 +83,9 @@ jobs:
     needs: acknowledge
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    # issue_comment is a low-trust trigger: restore caches written on main by
+    # warm-test-bisect-gradle-cache.yml (push to main / workflow_dispatch); do not save.
+    cache-mode: read
     # Read-only token while Cursor runs unsandboxed against the PR skill checkout.
     # Expected-SHA secrets must NOT be present on this job (agent can rewrite files).
     permissions:
@@ -95,6 +101,10 @@ jobs:
             platform_json_name: test-bisect-expo-rn.json
             app_package: com.ariadne.expoapp
             needs_yarn: true
+            # android/ is CNG/gitignored — key off JS lockfiles (Gradle deps track Expo/RN).
+            gradle_cache_dependency_path: |
+              fixture/fixtures/expo-app/package.json
+              fixture/fixtures/expo-app/yarn.lock
           - app_id: android_native
             label: Android native
             # Durable tag (survives squash/rebase + branch delete). Points at the sown bad tip.
@@ -103,6 +113,10 @@ jobs:
             platform_json_name: test-bisect-android-native.json
             app_package: com.ariadne.androidnative
             needs_yarn: false
+            gradle_cache_dependency_path: |
+              fixture/fixtures/android-native-app/**/*.gradle*
+              fixture/fixtures/android-native-app/**/gradle-wrapper.properties
+              fixture/fixtures/android-native-app/gradle.properties
     concurrency:
       group: test-bisect-${{ github.event.issue.number }}-${{ matrix.app_id }}
       cancel-in-progress: true
@@ -161,14 +175,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          # Persist ~/.gradle/caches + wrapper across runs. Without this, each Android
-          # bisect job cold-resolves Maven and can burn ~30m on 429s before the agent
-          # even starts bisecting. Expo cells skip the cache (no Gradle).
-          cache: ${{ matrix.app_id == 'android_native' && 'gradle' || '' }}
-          cache-dependency-path: |
-            fixture/fixtures/android-native-app/**/*.gradle*
-            fixture/fixtures/android-native-app/**/gradle-wrapper.properties
-            fixture/fixtures/android-native-app/gradle.properties
+          # Restore ~/.gradle/caches + wrapper (keys written by warm-test-bisect-gradle-cache).
+          # Per-app cache-dependency-path must stay in sync with that trusted workflow.
+          cache: gradle
+          cache-dependency-path: ${{ matrix.gradle_cache_dependency_path }}
 
       - name: Enable Corepack (Yarn 4)
         if: matrix.needs_yarn
@@ -232,14 +242,6 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash "${{ steps.paths.outputs.run_agent }}"
 
-      # continue-on-error lets staging run after a failed agent; this keeps the job red.
-      - name: Fail job if the agent failed
-        id: agent_gate
-        if: always() && steps.agent.outcome == 'failure'
-        run: |
-          echo "Agent step failed; keeping the job red after staging."
-          exit 1
-
       - name: Stage agent artifact
         if: always()
         env:
@@ -294,6 +296,30 @@ jobs:
           name: test-bisect-agent-${{ matrix.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: warn
           path: ${{ runner.temp }}/test-bisect-agent/
+
+      # continue-on-error lets staging/upload run first; this keeps the job red for a
+      # non-zero CLI exit, a success exit with no culprit, or a skipped agent (setup fail).
+      - name: Fail job if the agent failed or culprit is missing
+        id: agent_gate
+        if: always()
+        env:
+          AGENT_OUTCOME: ${{ steps.agent.outcome }}
+          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
+        run: |
+          set -euo pipefail
+          if [[ "${AGENT_OUTCOME}" == "failure" ]]; then
+            echo "Agent step failed; keeping the job red after staging."
+            exit 1
+          fi
+          if [[ "${AGENT_OUTCOME}" == "success" ]]; then
+            if [[ ! -f "${CULPRIT_FILE}" ]]; then
+              echo "Agent exited successfully but did not write ${CULPRIT_FILE}; keeping the job red after staging."
+              exit 1
+            fi
+            exit 0
+          fi
+          echo "Agent step did not run (outcome=${AGENT_OUTCOME}); keeping the job red after staging."
+          exit 1
 
       - name: Upload bisect logs on failure
         if: failure()
