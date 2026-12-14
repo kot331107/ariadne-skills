@@ -326,6 +326,20 @@ class AttemptArtifactTests(unittest.TestCase):
         self.assertEqual(report_attempt, 2)
         self.assertEqual(path, "pass-report")
 
+    def test_newer_report_missing_provenance_blocks_older_pass(self) -> None:
+        import attempt_artifacts
+
+        report_attempt, path, error = attempt_artifacts.select_newest_report_for_latest_agent(
+            started_attempts={1: "s1"},
+            reports_by_attempt={1: "pass-report", 2: "null-provenance-fail"},
+            source_agent_by_report={1: 1},
+            markers_download_ok=True,
+        )
+        self.assertEqual(report_attempt, 2)
+        self.assertIsNone(path)
+        self.assertIn("missing source_agent_attempt", error or "")
+        self.assertIn("refusing to reuse an older pass", error or "")
+
 
 class LoadReportEnvTests(unittest.TestCase):
     def test_picks_latest_started_attempt_and_validates_outcomes(self) -> None:

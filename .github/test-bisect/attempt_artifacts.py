@@ -59,22 +59,30 @@ def select_newest_report_for_latest_agent(
             "started-marker download did not succeed; refusing to fall back to an older artifact"
         )
 
+    if not reports_by_attempt:
+        return None, None, "no started marker and no report available"
+
+    # A newer report with null/missing provenance (e.g. verify failed before select)
+    # must block reuse of an older pass.
+    newest_report = max(reports_by_attempt)
+    if newest_report not in source_agent_by_report:
+        return newest_report, None, (
+            f"report attempt {newest_report} is missing source_agent_attempt; "
+            "refusing to reuse an older pass"
+        )
+
     if started_attempts:
         latest_agent = max(started_attempts)
     elif source_agent_by_report:
         latest_agent = max(source_agent_by_report.values())
     else:
-        if reports_by_attempt:
-            latest = max(reports_by_attempt)
-            return latest, reports_by_attempt[latest], None
-        return None, None, "no started marker and no report available"
+        return newest_report, reports_by_attempt[newest_report], None
 
     candidates = {
         report_attempt: reports_by_attempt[report_attempt]
         for report_attempt, source in source_agent_by_report.items()
         if source == latest_agent and report_attempt in reports_by_attempt
     }
-    # Reports missing provenance cannot be trusted for this selection.
     if not candidates:
         return latest_agent, None, (
             f"latest agent attempt is {latest_agent} but no verification report records "
@@ -82,4 +90,13 @@ def select_newest_report_for_latest_agent(
         )
 
     report_attempt = max(candidates)
+    # If anything newer than the chosen candidate lacks usable provenance mapping,
+    # we already errored above when newest_report was missing. If newest has
+    # provenance for a different agent, still refuse an older pass for latest_agent.
+    if newest_report not in candidates:
+        return newest_report, None, (
+            f"newest report attempt {newest_report} does not verify latest agent "
+            f"attempt {latest_agent}; refusing to reuse an older pass"
+        )
+
     return report_attempt, candidates[report_attempt], None
