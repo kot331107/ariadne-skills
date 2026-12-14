@@ -78,7 +78,7 @@ fun HomeScreen() {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 24.dp)
                 .semantics { contentDescription = "Home desktop" },
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(
                 modifier = Modifier.semantics { contentDescription = "Ariadne Skills header" },
