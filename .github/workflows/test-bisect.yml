@@ -161,6 +161,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Persist ~/.gradle/caches + wrapper across runs. Without this, each Android
+          # bisect job cold-resolves Maven and can burn ~30m on 429s before the agent
+          # even starts bisecting. Expo cells skip the cache (no Gradle).
+          cache: ${{ matrix.app_id == 'android_native' && 'gradle' || '' }}
+          cache-dependency-path: |
+            fixture/fixtures/android-native-app/**/*.gradle*
+            fixture/fixtures/android-native-app/**/gradle-wrapper.properties
+            fixture/fixtures/android-native-app/gradle.properties
 
       - name: Enable Corepack (Yarn 4)
         if: matrix.needs_yarn
