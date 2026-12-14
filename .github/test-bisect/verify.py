@@ -50,8 +50,19 @@ OBSERVE_MARKERS = (
 
 INCREMENT_LABEL = "Depth increment"
 VALUE_LABEL = "Depth value"
-APP_PACKAGE = "com.ariadne.expoapp"
+DEFAULT_APP_PACKAGE = "com.ariadne.expoapp"
+DEFAULT_PLATFORM = "expo_rn"
+# Backward-compatible alias for unit tests.
+APP_PACKAGE = DEFAULT_APP_PACKAGE
 EXPO_GO_PACKAGE = "host.exp.exponent"
+
+
+def app_package() -> str:
+    return (os.environ.get("TEST_BISECT_APP_PACKAGE") or "").strip() or DEFAULT_APP_PACKAGE
+
+
+def platform_id() -> str:
+    return (os.environ.get("TEST_BISECT_PLATFORM") or "").strip() or DEFAULT_PLATFORM
 LAUNCH_MARKERS = (
     "launch-app",
     "restart-app",
@@ -414,13 +425,14 @@ def parse_trace(path: Path) -> tuple[bool, str]:
     if not path.is_file():
         return False, f"missing Cursor CLI trace: {path}"
 
+    package = app_package()
     pending: dict[str, dict[str, Any]] = {}
     increment_targets: list[IncrementTarget] = []
     increment_flows: set[str] = set()
     launched_dev_build = False
     interacted = False
     observed_after = False
-    launch_detail = f"no successful Argent launch of {APP_PACKAGE}"
+    launch_detail = f"no successful Argent launch of {package}"
     interact_detail = "no successful Argent execution of Depth increment"
     observe_detail = "no successful Argent check of Depth value after the interaction"
 
@@ -432,15 +444,15 @@ def parse_trace(path: Path) -> tuple[bool, str]:
         result_blob = extract_tool_result_text(output)
         combined = f"{params_blob}\n{result_blob}"
 
-        # Development build must be launched (never Expo Go alone).
+        # Target app must be launched (never Expo Go alone for the Expo cell).
         if matches_any(name, LAUNCH_MARKERS):
-            if params_target_app_package(params, APP_PACKAGE):
+            if params_target_app_package(params, package):
                 launched_dev_build = True
-                launch_detail = f"launched {APP_PACKAGE} via {name!r}"
+                launch_detail = f"launched {package} via {name!r}"
             elif params_target_app_package(params, EXPO_GO_PACKAGE):
                 launch_detail = (
                     f"saw {name!r} for {EXPO_GO_PACKAGE}, "
-                    f"expected {APP_PACKAGE}"
+                    f"expected {package}"
                 )
 
         # Refresh Depth increment hit-targets from the latest UI tree dump.
@@ -463,23 +475,23 @@ def parse_trace(path: Path) -> tuple[bool, str]:
                 step_args = parse_args_field(params)
                 if matches_any(command, LAUNCH_MARKERS) and params_target_app_package(
                     step_args if step_args is not None else params,
-                    APP_PACKAGE,
+                    package,
                 ):
                     launched_dev_build = True
                     launch_detail = (
-                        f"recorded {command!r} for {APP_PACKAGE} in flow {identity!r}"
+                        f"recorded {command!r} for {package} in flow {identity!r}"
                     )
             # start/finish alone do not mark the flow; steps do.
 
-        # Replaying a flow that recorded a launch of the development build counts.
+        # Replaying a flow that recorded a launch of the target app counts.
         if matches_any(name, EXECUTE_MARKERS) and launched_dev_build is False:
             identity = flow_identity(params, result_blob)
             if identity and (
-                params_target_app_package(params, APP_PACKAGE)
-                or blob_has(combined, APP_PACKAGE)
+                params_target_app_package(params, package)
+                or blob_has(combined, package)
             ):
                 launched_dev_build = True
-                launch_detail = f"executed flow {identity!r} targeting {APP_PACKAGE}"
+                launch_detail = f"executed flow {identity!r} targeting {package}"
 
         # Direct taps / sequences aimed at the control.
         if matches_any(name, TAP_MARKERS + SEQUENCE_MARKERS):
@@ -646,6 +658,7 @@ def write_summary(
 def write_platform_result(
     path: Path,
     *,
+    platform: str,
     overall_ok: bool,
     argent_ok: bool,
     argent_detail: str,
@@ -653,7 +666,7 @@ def write_platform_result(
     sha_ok: bool,
 ) -> None:
     payload = {
-        "platform": "expo_rn",
+        "platform": platform,
         "status": "pass" if overall_ok else "fail",
         "argent_ok": argent_ok,
         "sha_ok": sha_ok,
@@ -670,6 +683,7 @@ def main() -> int:
     expected = (os.environ.get("TEST_BISECT_EXPECTED_SHA") or "").strip().lower()
     summary_path = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
     platform_json = (os.environ.get("TEST_BISECT_PLATFORM_JSON") or "").strip()
+    platform = platform_id()
 
     argent_ok, argent_detail = parse_trace(trace_path)
     reported, reported_detail = read_reported_sha(culprit_path)
@@ -701,6 +715,7 @@ def main() -> int:
     if platform_json:
         write_platform_result(
             Path(platform_json),
+            platform=platform,
             overall_ok=overall_ok,
             argent_ok=argent_ok,
             argent_detail=argent_detail,

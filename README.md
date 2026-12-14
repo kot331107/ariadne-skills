@@ -2,7 +2,7 @@
 
 ![Ariadne Skills](assets/ariadne-skills.jpg)
 
-Agent skills for mobile app work — publishable recipes that coding agents follow, with a small Expo app to exercise them.
+These are skills I use day to day and like to share with the community. More will show up here from time to time.
 
 ## Skills
 
@@ -12,13 +12,8 @@ Agent skills for mobile app work — publishable recipes that coding agents foll
 
 More skills go under `skills/`.
 
-## Fixture app
+## Fixture apps
 
-[`fixtures/expo-app/`](fixtures/expo-app/) is a Yarn 4 Expo app used to try skills and Argent-driven UI flows on iOS simulator and Android emulator.
+`search-first-bad-commit` is exercised against a matrix of apps. Each cell gets a short fixed commit range with one planted UI regression; CI asks the agent to find that commit (without telling it the answer) and checks the result.
 
-```bash
-cd fixtures/expo-app
-corepack enable
-yarn install
-yarn expo start
-```
+Today that matrix includes Android native and an Expo app, with more apps to be added.

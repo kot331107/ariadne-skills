@@ -37,8 +37,8 @@ def experiment_score(statuses: list[str]) -> tuple[int, int]:
     return passed, len(run)
 
 
-def _load_detail() -> dict:
-    result_path = (os.environ.get("TEST_BISECT_PLATFORM_JSON") or "").strip()
+def _load_detail(path_env: str) -> dict:
+    result_path = (os.environ.get(path_env) or "").strip()
     if not result_path:
         return {}
     path = Path(result_path)
@@ -51,19 +51,43 @@ def _load_detail() -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def load_expo_rn_status() -> tuple[str, dict]:
-    """Return (status, detail) for the Expo Development Build column from verify JSON + step outcomes."""
-    detail = _load_detail()
-    paths_outcome = (os.environ.get("PATHS_OUTCOME") or "").lower()
-    agent_outcome = (os.environ.get("AGENT_OUTCOME") or "").lower()
-    verify_outcome = (os.environ.get("VERIFY_OUTCOME") or "").lower()
-    bisect_result = (os.environ.get("BISECT_RESULT") or "").lower()
+def load_platform_status(
+    *,
+    path_env: str,
+    paths_outcome_env: str,
+    agent_outcome_env: str,
+    verify_outcome_env: str,
+    bisect_result_env: str,
+    result_override_env: str,
+    setup_label: str,
+) -> tuple[str, dict]:
+    """Return (status, detail) for one matrix column from verify JSON + step outcomes."""
+    detail = _load_detail(path_env)
+    paths_outcome = (os.environ.get(paths_outcome_env) or "").lower()
+    agent_outcome = (os.environ.get(agent_outcome_env) or "").lower()
+    verify_outcome = (os.environ.get(verify_outcome_env) or "").lower()
+    bisect_result = (os.environ.get(bisect_result_env) or "").lower()
+
+    forced = (os.environ.get(result_override_env) or "").strip()
+    if forced == "skipped":
+        return "skipped", detail
+
+    # No artifact and no per-cell outcomes → skipped (cell did not run).
+    if (
+        not detail
+        and not paths_outcome
+        and not agent_outcome
+        and not verify_outcome
+        and not bisect_result
+        and not forced
+    ):
+        return "skipped", detail
 
     # Setup never reached a successful Prepare agent paths step.
     if paths_outcome in ("", "skipped", "failure", "cancelled"):
-        note = "setup failed before the Expo Development Build run"
+        note = f"setup failed before the {setup_label} run"
         if bisect_result == "cancelled":
-            note = "bisect job was cancelled before the Expo Development Build run"
+            note = f"bisect job was cancelled before the {setup_label} run"
         merged = {**detail, "argent_detail": detail.get("argent_detail") or note}
         return "error", merged
 
@@ -82,6 +106,45 @@ def load_expo_rn_status() -> tuple[str, dict]:
     if verify_outcome in ("", "skipped") and agent_outcome in ("", "skipped"):
         return "error", detail
     return "fail", detail
+
+
+def load_expo_rn_status() -> tuple[str, dict]:
+    """Compatibility wrapper used by unit tests / legacy single-job env names."""
+    # Map legacy single-job env names when per-cell names are unset.
+    if (os.environ.get("TEST_BISECT_PLATFORM_JSON") or "").strip() and not (
+        os.environ.get("TEST_BISECT_EXPO_RN_JSON") or ""
+    ).strip():
+        os.environ["TEST_BISECT_EXPO_RN_JSON"] = os.environ["TEST_BISECT_PLATFORM_JSON"]
+    for src, dst in (
+        ("PATHS_OUTCOME", "PATHS_OUTCOME_EXPO_RN"),
+        ("AGENT_OUTCOME", "AGENT_OUTCOME_EXPO_RN"),
+        ("VERIFY_OUTCOME", "VERIFY_OUTCOME_EXPO_RN"),
+        ("BISECT_RESULT", "BISECT_RESULT_EXPO_RN"),
+    ):
+        if (os.environ.get(src) or "").strip() and not (os.environ.get(dst) or "").strip():
+            os.environ[dst] = os.environ[src]
+
+    return load_platform_status(
+        path_env="TEST_BISECT_EXPO_RN_JSON",
+        paths_outcome_env="PATHS_OUTCOME_EXPO_RN",
+        agent_outcome_env="AGENT_OUTCOME_EXPO_RN",
+        verify_outcome_env="VERIFY_OUTCOME_EXPO_RN",
+        bisect_result_env="BISECT_RESULT_EXPO_RN",
+        result_override_env="RESULT_EXPO_RN",
+        setup_label="Expo Development Build",
+    )
+
+
+def load_android_native_status() -> tuple[str, dict]:
+    return load_platform_status(
+        path_env="TEST_BISECT_ANDROID_NATIVE_JSON",
+        paths_outcome_env="PATHS_OUTCOME_ANDROID_NATIVE",
+        agent_outcome_env="AGENT_OUTCOME_ANDROID_NATIVE",
+        verify_outcome_env="VERIFY_OUTCOME_ANDROID_NATIVE",
+        bisect_result_env="BISECT_RESULT_ANDROID_NATIVE",
+        result_override_env="RESULT_ANDROID_NATIVE",
+        setup_label="Android native",
+    )
 
 
 def build_body(*, android_native: str, expo_rn: str, detail: dict) -> str:
@@ -104,8 +167,9 @@ def build_body(*, android_native: str, expo_rn: str, detail: dict) -> str:
         "commit for a UI regression by rebuilding older revisions and replaying an "
         "Argent repro on device.",
         "",
-        "Current fixture: **Expo Development Build** on Android — tap `Depth increment` "
-        "and check that `Depth value` increases (**GOOD**) vs stays the same (**BAD**).",
+        "Fixtures: **Android native** and **Expo Development Build** on Android — tap "
+        "`Depth increment` and check that `Depth value` increases (**GOOD**) vs stays "
+        "the same (**BAD**).",
         "",
         summary,
         "",
@@ -218,9 +282,22 @@ def post_or_update(body: str) -> None:
     print(f"Created test-bisect comment {comment_id}")
 
 
+def _merge_details(*details: dict) -> dict:
+    """Prefer the first detail that has a reported SHA; else first non-empty."""
+    for detail in details:
+        reported = detail.get("reported")
+        if isinstance(reported, str) and reported:
+            return detail
+    for detail in details:
+        if detail:
+            return detail
+    return {}
+
+
 def main() -> int:
-    expo_status, detail = load_expo_rn_status()
-    android_status = (os.environ.get("RESULT_ANDROID_NATIVE") or "skipped").strip() or "skipped"
+    expo_status, expo_detail = load_expo_rn_status()
+    android_status, android_detail = load_android_native_status()
+    detail = _merge_details(expo_detail, android_detail)
     body = build_body(
         android_native=android_status,
         expo_rn=expo_status,

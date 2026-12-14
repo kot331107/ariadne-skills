@@ -253,16 +253,38 @@ class DevBuildLaunchTests(unittest.TestCase):
 
 
 class CommentTitleTests(unittest.TestCase):
-    def test_matrix_title_is_expo_development_build(self) -> None:
+    def test_matrix_title_covers_both_fixtures(self) -> None:
         labels = [label for _, label in comment_result.PLATFORM_COLUMNS]
         self.assertIn("Expo Development Build", labels)
+        self.assertIn("Android native", labels)
         body = comment_result.build_body(
-            android_native="skipped",
+            android_native="pass",
             expo_rn="pass",
             detail={},
         )
         self.assertIn("Expo Development Build", body)
+        self.assertIn("Android native", body)
         self.assertNotIn("Expo Go", body)
+
+
+class VerifyPackageEnvTests(unittest.TestCase):
+    def test_app_package_defaults_to_expo(self) -> None:
+        os.environ.pop("TEST_BISECT_APP_PACKAGE", None)
+        self.assertEqual(verify.app_package(), "com.ariadne.expoapp")
+
+    def test_app_package_respects_env(self) -> None:
+        os.environ["TEST_BISECT_APP_PACKAGE"] = "com.ariadne.androidnative"
+        try:
+            self.assertEqual(verify.app_package(), "com.ariadne.androidnative")
+        finally:
+            os.environ.pop("TEST_BISECT_APP_PACKAGE", None)
+
+    def test_platform_id_respects_env(self) -> None:
+        os.environ["TEST_BISECT_PLATFORM"] = "android_native"
+        try:
+            self.assertEqual(verify.platform_id(), "android_native")
+        finally:
+            os.environ.pop("TEST_BISECT_PLATFORM", None)
 
 
 class CommentAuthorAllowlistTests(unittest.TestCase):

@@ -83,18 +83,31 @@ jobs:
     # Read-only token while Cursor runs unsandboxed against the PR skill checkout.
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app_id: expo_rn
+            label: Expo Development Build
+            bad_tip: bb63b9a85248ed80d36cd69abc715e94b6e69c9d
+            prompt: prompt-expo-dev-build.md
+            platform_json_name: test-bisect-expo-rn.json
+            app_package: com.ariadne.expoapp
+            needs_yarn: true
+          - app_id: android_native
+            label: Android native
+            bad_tip: 1280b64059460f0476457e8300266811b43f1be7
+            prompt: prompt-android-native.md
+            platform_json_name: test-bisect-android-native.json
+            app_package: com.ariadne.androidnative
+            needs_yarn: false
     concurrency:
-      group: test-bisect-${{ github.event.issue.number }}
+      group: test-bisect-${{ github.event.issue.number }}-${{ matrix.app_id }}
       cancel-in-progress: true
-    outputs:
-      paths_outcome: ${{ steps.paths.outcome }}
-      agent_outcome: ${{ steps.agent.outcome }}
-      verify_outcome: ${{ steps.verify.outcome }}
-      report_artifact: ${{ steps.report_artifact_name.outputs.name }}
     env:
-      BAD_TIP: bb63b9a85248ed80d36cd69abc715e94b6e69c9d
       # Composer 2.5 standard speed (not Fast). Unspecified --mode is agent mode.
       CURSOR_MODEL: "composer-2.5[fast=false]"
+      BAD_TIP: ${{ matrix.bad_tip }}
 
     steps:
       # issue_comment runs the workflow from the default branch. Load the harness from
@@ -133,6 +146,7 @@ jobs:
           java-version: "17"
 
       - name: Enable Corepack (Yarn 4)
+        if: matrix.needs_yarn
         run: corepack enable
 
       - name: Install Cursor CLI and Argent
@@ -162,19 +176,19 @@ jobs:
           test -d "$HARNESS"
           test -f "$HARNESS/run-agent.sh"
           test -f "$HARNESS/verify.py"
-          test -f "$HARNESS/prompt-expo-dev-build.md"
+          test -f "$HARNESS/${{ matrix.prompt }}"
           test -f "$HARNESS/comment-result.py"
           echo "skill_dir=${GITHUB_WORKSPACE}/pr/skills/search-first-bad-commit" >> "$GITHUB_OUTPUT"
           echo "fixture_root=${GITHUB_WORKSPACE}/fixture" >> "$GITHUB_OUTPUT"
           echo "culprit_file=${RUNNER_TEMP}/test-bisect-culprit.txt" >> "$GITHUB_OUTPUT"
           echo "trace_file=${RUNNER_TEMP}/test-bisect-cursor.stream.jsonl" >> "$GITHUB_OUTPUT"
-          echo "prompt_template=${HARNESS}/prompt-expo-dev-build.md" >> "$GITHUB_OUTPUT"
+          echo "prompt_template=${HARNESS}/${{ matrix.prompt }}" >> "$GITHUB_OUTPUT"
           echo "run_agent=${HARNESS}/run-agent.sh" >> "$GITHUB_OUTPUT"
           echo "verify_py=${HARNESS}/verify.py" >> "$GITHUB_OUTPUT"
-          echo "platform_json=${RUNNER_TEMP}/test-bisect-expo-rn.json" >> "$GITHUB_OUTPUT"
+          echo "platform_json=${RUNNER_TEMP}/${{ matrix.platform_json_name }}" >> "$GITHUB_OUTPUT"
           chmod +x "${HARNESS}/run-agent.sh"
 
-      - name: Run Expo Development Build bisect on Android emulator
+      - name: Run ${{ matrix.label }} bisect on Android emulator
         id: agent
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
@@ -202,7 +216,10 @@ jobs:
           TEST_BISECT_TRACE: ${{ steps.paths.outputs.trace_file }}
           TEST_BISECT_CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
           TEST_BISECT_PLATFORM_JSON: ${{ steps.paths.outputs.platform_json }}
-          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA }}
+          TEST_BISECT_PLATFORM: ${{ matrix.app_id }}
+          TEST_BISECT_APP_PACKAGE: ${{ matrix.app_package }}
+          # Map per-app secret into the shared verify env name (dynamic secret keys are not allowed).
+          TEST_BISECT_EXPECTED_SHA: ${{ matrix.app_id == 'android_native' && secrets.TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE || secrets.TEST_BISECT_EXPECTED_SHA }}
         run: python3 "${{ steps.paths.outputs.verify_py }}"
 
       # continue-on-error lets verify run after a failed agent; this keeps the job red.
@@ -217,22 +234,32 @@ jobs:
         if: always()
         env:
           PLATFORM_JSON: ${{ steps.paths.outputs.platform_json }}
+          PLATFORM_JSON_NAME: ${{ matrix.platform_json_name }}
+          APP_ID: ${{ matrix.app_id }}
+          PATHS_OUTCOME: ${{ steps.paths.outcome }}
+          AGENT_OUTCOME: ${{ steps.agent.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/test-bisect-report"
           # Always publish a marker so the report job can download even on setup failure.
           date -u +%Y-%m-%dT%H:%M:%SZ > "${RUNNER_TEMP}/test-bisect-report/staged-at.txt"
           if [[ -n "${PLATFORM_JSON}" && -f "${PLATFORM_JSON}" ]]; then
-            cp "${PLATFORM_JSON}" "${RUNNER_TEMP}/test-bisect-report/test-bisect-expo-rn.json"
+            cp "${PLATFORM_JSON}" "${RUNNER_TEMP}/test-bisect-report/${PLATFORM_JSON_NAME}"
           fi
+          # Per-cell step outcomes for the report job (matrix outputs are not mergeable).
+          {
+            echo "paths_outcome=${PATHS_OUTCOME}"
+            echo "agent_outcome=${AGENT_OUTCOME}"
+            echo "verify_outcome=${VERIFY_OUTCOME}"
+          } > "${RUNNER_TEMP}/test-bisect-report/outcomes-${APP_ID}.env"
 
       - name: Set report artifact name
         id: report_artifact_name
         if: always()
         run: |
-          # Include run_attempt so a Actions rerun cannot collide with / download
-          # the previous attempt's artifact (run_id is stable across reruns).
-          echo "name=test-bisect-report-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+          # Include app_id + run_attempt so matrix legs and Actions reruns cannot collide.
+          echo "name=test-bisect-report-${{ matrix.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
 
       - name: Upload report artifact
         if: always()
@@ -246,13 +273,13 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-bisect-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          name: test-bisect-logs-${{ matrix.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/test-bisect-cursor.stream.jsonl
             ${{ runner.temp }}/test-bisect-cursor.stream.jsonl.stderr
             ${{ runner.temp }}/test-bisect-culprit.txt
-            ${{ runner.temp }}/test-bisect-expo-rn.json
+            ${{ runner.temp }}/${{ matrix.platform_json_name }}
             /tmp/bisect
 
   report:
@@ -270,14 +297,40 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Download report artifact
+      - name: Download report artifacts
         id: download
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: ${{ needs.bisect.outputs.report_artifact }}
+          pattern: test-bisect-report-*-${{ github.run_id }}-${{ github.run_attempt }}
+          merge-multiple: true
           path: ${{ runner.temp }}/test-bisect-report
 
+      - name: Load per-cell outcomes
+        id: outcomes
+        if: always()
+        run: |
+          set -euo pipefail
+          REPORT_DIR="${RUNNER_TEMP}/test-bisect-report"
+          ls -la "${REPORT_DIR}" || true
+          if [[ -f "${REPORT_DIR}/outcomes-expo_rn.env" ]]; then
+            # shellcheck disable=SC1090
+            source "${REPORT_DIR}/outcomes-expo_rn.env"
+            {
+              echo "PATHS_OUTCOME_EXPO_RN=${paths_outcome:-}"
+              echo "AGENT_OUTCOME_EXPO_RN=${agent_outcome:-}"
+              echo "VERIFY_OUTCOME_EXPO_RN=${verify_outcome:-}"
+            } >> "$GITHUB_ENV"
+          fi
+          if [[ -f "${REPORT_DIR}/outcomes-android_native.env" ]]; then
+            # shellcheck disable=SC1090
+            source "${REPORT_DIR}/outcomes-android_native.env"
+            {
+              echo "PATHS_OUTCOME_ANDROID_NATIVE=${paths_outcome:-}"
+              echo "AGENT_OUTCOME_ANDROID_NATIVE=${agent_outcome:-}"
+              echo "VERIFY_OUTCOME_ANDROID_NATIVE=${verify_outcome:-}"
+            } >> "$GITHUB_ENV"
+          fi
       - name: Post platform result matrix on the PR
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -286,10 +339,6 @@ jobs:
           PR_NUMBER: ${{ github.event.issue.number }}
           HEAD_SHA: ${{ needs.acknowledge.outputs.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BISECT_RESULT: ${{ needs.bisect.result }}
-          PATHS_OUTCOME: ${{ needs.bisect.outputs.paths_outcome }}
-          AGENT_OUTCOME: ${{ needs.bisect.outputs.agent_outcome }}
-          VERIFY_OUTCOME: ${{ needs.bisect.outputs.verify_outcome }}
-          TEST_BISECT_PLATFORM_JSON: ${{ runner.temp }}/test-bisect-report/test-bisect-expo-rn.json
-          RESULT_ANDROID_NATIVE: skipped
+          TEST_BISECT_EXPO_RN_JSON: ${{ runner.temp }}/test-bisect-report/test-bisect-expo-rn.json
+          TEST_BISECT_ANDROID_NATIVE_JSON: ${{ runner.temp }}/test-bisect-report/test-bisect-android-native.json
         run: python3 .github/test-bisect/comment-result.py
