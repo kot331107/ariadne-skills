@@ -133,7 +133,7 @@ fun HomeScreen() {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(
                             role = Role.Button,
@@ -166,7 +166,7 @@ fun HomeScreen() {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .padding(14.dp)
                             .semantics { contentDescription = "${item.title}. ${item.body}" },
@@ -196,8 +196,8 @@ private fun ShortcutTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .border(2.dp, item.color, RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .border(2.dp, item.color, RoundedCornerShape(16.dp))
             .background(
                 if (selected) item.color.copy(alpha = 0.2f)
                 else MaterialTheme.colorScheme.surface,
