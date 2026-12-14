@@ -1,6 +1,6 @@
 # android-native-app
 
-Minimal Jetpack Compose fixture for `search-first-bad-commit` (native Android cell).
+Minimal Jetpack Compose fixture used by the search-first-bad-commit native Android cell.
 
 ## Build / install
 
