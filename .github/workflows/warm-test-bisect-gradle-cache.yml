@@ -74,8 +74,12 @@ jobs:
           cache: gradle
           cache-dependency-path: ${{ matrix.gradle_cache_dependency_path }}
 
+      # @v3 still installs the removed `tools` package (sdkmanager exit 1).
+      # @v4 defaults to platform-tools only; add API 35 bits both fixtures need.
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
 
       - name: Enable Corepack (Yarn 4)
         if: matrix.needs_yarn
