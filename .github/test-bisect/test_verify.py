@@ -288,8 +288,34 @@ class CommentTitleTests(unittest.TestCase):
         self.assertIn("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", body)
 
 
+class AttemptArtifactTests(unittest.TestCase):
+    def test_requires_latest_started_attempt(self) -> None:
+        import attempt_artifacts
+
+        attempt, path, error = attempt_artifacts.select_matching_started_attempt(
+            started_attempts={1: "s1", 2: "s2"},
+            artifact_attempts={1: "a1"},
+            markers_download_ok=True,
+        )
+        self.assertEqual(attempt, 2)
+        self.assertIsNone(path)
+        self.assertIn("latest start was attempt 2", error or "")
+
+    def test_marker_download_failure_blocks_fallback(self) -> None:
+        import attempt_artifacts
+
+        attempt, path, error = attempt_artifacts.select_matching_started_attempt(
+            started_attempts={},
+            artifact_attempts={1: "a1"},
+            markers_download_ok=False,
+        )
+        self.assertIsNone(attempt)
+        self.assertIsNone(path)
+        self.assertIn("started-marker download did not succeed", error or "")
+
+
 class LoadReportEnvTests(unittest.TestCase):
-    def test_picks_latest_attempt_and_validates_outcomes(self) -> None:
+    def test_picks_latest_started_attempt_and_validates_outcomes(self) -> None:
         import load_report_env
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -299,6 +325,8 @@ class LoadReportEnvTests(unittest.TestCase):
             newer = root / f"test-bisect-report-expo_rn-{run_id}-2"
             older.mkdir()
             newer.mkdir()
+            (root / f"test-bisect-started-expo_rn-{run_id}-1").mkdir()
+            (root / f"test-bisect-started-expo_rn-{run_id}-2").mkdir()
             (older / "outcomes-expo_rn.json").write_text(
                 json.dumps(
                     {
@@ -327,6 +355,7 @@ class LoadReportEnvTests(unittest.TestCase):
             # Poisoned outcome value must be dropped.
             android = root / f"test-bisect-report-android_native-{run_id}-1"
             android.mkdir()
+            (root / f"test-bisect-started-android_native-{run_id}-1").mkdir()
             (android / "outcomes-android_native.json").write_text(
                 json.dumps(
                     {
@@ -341,14 +370,14 @@ class LoadReportEnvTests(unittest.TestCase):
             github_env = root / "github.env"
             os.environ["REPORT_ROOT"] = str(root)
             os.environ["GITHUB_RUN_ID"] = run_id
-            os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+            os.environ["DOWNLOAD_STARTED_OUTCOME"] = "success"
             os.environ["GITHUB_ENV"] = str(github_env)
             try:
                 self.assertEqual(load_report_env.main(), 0)
             finally:
                 os.environ.pop("REPORT_ROOT", None)
                 os.environ.pop("GITHUB_RUN_ID", None)
-                os.environ.pop("GITHUB_RUN_ATTEMPT", None)
+                os.environ.pop("DOWNLOAD_STARTED_OUTCOME", None)
                 os.environ.pop("GITHUB_ENV", None)
 
             text = github_env.read_text(encoding="utf-8")
@@ -359,7 +388,7 @@ class LoadReportEnvTests(unittest.TestCase):
             selected = root / "selected" / "test-bisect-expo-rn.json"
             self.assertTrue(selected.is_file())
 
-    def test_started_without_report_refuses_stale_pass(self) -> None:
+    def test_latest_started_without_report_refuses_stale_pass(self) -> None:
         import load_report_env
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -368,6 +397,7 @@ class LoadReportEnvTests(unittest.TestCase):
             # Prior attempt passed.
             old = root / f"test-bisect-report-android_native-{run_id}-1"
             old.mkdir()
+            (root / f"test-bisect-started-android_native-{run_id}-1").mkdir()
             (old / "outcomes-android_native.json").write_text(
                 json.dumps(
                     {
@@ -382,7 +412,7 @@ class LoadReportEnvTests(unittest.TestCase):
                 json.dumps({"platform": "android_native", "status": "pass"}),
                 encoding="utf-8",
             )
-            # Current attempt started but never uploaded a report.
+            # Later attempt started but never uploaded a report (verifier-only retry later).
             started = root / f"test-bisect-started-android_native-{run_id}-2"
             started.mkdir()
             (started / "started.json").write_text('{"started":true}\n', encoding="utf-8")
@@ -390,14 +420,14 @@ class LoadReportEnvTests(unittest.TestCase):
             github_env = root / "github.env"
             os.environ["REPORT_ROOT"] = str(root)
             os.environ["GITHUB_RUN_ID"] = run_id
-            os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+            os.environ["DOWNLOAD_STARTED_OUTCOME"] = "success"
             os.environ["GITHUB_ENV"] = str(github_env)
             try:
                 self.assertEqual(load_report_env.main(), 0)
             finally:
                 os.environ.pop("REPORT_ROOT", None)
                 os.environ.pop("GITHUB_RUN_ID", None)
-                os.environ.pop("GITHUB_RUN_ATTEMPT", None)
+                os.environ.pop("DOWNLOAD_STARTED_OUTCOME", None)
                 os.environ.pop("GITHUB_ENV", None)
 
             text = github_env.read_text(encoding="utf-8")
@@ -409,7 +439,44 @@ class LoadReportEnvTests(unittest.TestCase):
                 )
             )
             self.assertEqual(selected["status"], "fail")
-            self.assertIn("refusing to reuse", selected["argent_detail"])
+            self.assertIn("latest start was attempt 2", selected["argent_detail"])
+
+    def test_failed_marker_download_refuses_fallback(self) -> None:
+        import load_report_env
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_id = "7"
+            report = root / f"test-bisect-report-expo_rn-{run_id}-1"
+            report.mkdir()
+            (report / "outcomes-expo_rn.json").write_text(
+                json.dumps(
+                    {
+                        "paths_outcome": "success",
+                        "agent_outcome": "success",
+                        "verify_outcome": "success",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            github_env = root / "github.env"
+            os.environ["REPORT_ROOT"] = str(root)
+            os.environ["GITHUB_RUN_ID"] = run_id
+            os.environ["DOWNLOAD_STARTED_OUTCOME"] = "failure"
+            os.environ["GITHUB_ENV"] = str(github_env)
+            try:
+                self.assertEqual(load_report_env.main(), 0)
+            finally:
+                os.environ.pop("REPORT_ROOT", None)
+                os.environ.pop("GITHUB_RUN_ID", None)
+                os.environ.pop("DOWNLOAD_STARTED_OUTCOME", None)
+                os.environ.pop("GITHUB_ENV", None)
+            text = github_env.read_text(encoding="utf-8")
+            self.assertIn("VERIFY_OUTCOME_EXPO_RN=failure", text)
+            selected = json.loads(
+                (root / "selected" / "test-bisect-expo-rn.json").read_text(encoding="utf-8")
+            )
+            self.assertIn("started-marker download did not succeed", selected["argent_detail"])
 
 
 class VerifySummaryLabelTests(unittest.TestCase):

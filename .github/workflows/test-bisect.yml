@@ -352,22 +352,25 @@ jobs:
         env:
           APP_ID: ${{ matrix.app_id }}
           RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
           AGENT_ROOT: ${{ runner.temp }}/test-bisect-agent-artifacts
           STARTED_ROOT: ${{ runner.temp }}/test-bisect-started-artifacts
           DOWNLOAD_AGENT_OUTCOME: ${{ steps.download_agent.outcome }}
+          DOWNLOAD_STARTED_OUTCOME: ${{ steps.download_started.outcome }}
+          PYTHONPATH: ${{ github.workspace }}/.github/test-bisect
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import os, re, sys
           from pathlib import Path
 
+          import attempt_artifacts
+
           app_id = os.environ["APP_ID"]
           run_id = os.environ["RUN_ID"]
-          attempt = int(os.environ["RUN_ATTEMPT"])
           agent_root = Path(os.environ["AGENT_ROOT"])
           started_root = Path(os.environ["STARTED_ROOT"])
-          download_outcome = (os.environ.get("DOWNLOAD_AGENT_OUTCOME") or "").lower()
+          download_agent = (os.environ.get("DOWNLOAD_AGENT_OUTCOME") or "").lower()
+          markers_ok = (os.environ.get("DOWNLOAD_STARTED_OUTCOME") or "").lower() == "success"
 
           def index(root: Path, kind: str) -> dict[int, Path]:
               pat = re.compile(
@@ -394,28 +397,19 @@ jobs:
                   fh.write("agent_dir=\n")
               raise SystemExit(1)
 
-          # Current attempt started (bisect began) but no agent upload → do not reuse older pass.
-          if attempt in started and attempt not in agents:
+          _attempt, chosen, error = attempt_artifacts.select_matching_started_attempt(
+              started_attempts=started,
+              artifact_attempts=agents,
+              markers_download_ok=markers_ok,
+          )
+          if error or chosen is None:
+              detail = error or "no usable agent artifact"
               fail(
-                  f"{app_id}: attempt {attempt} started but no agent artifact was uploaded; "
-                  "refusing to verify against an older attempt"
+                  f"{app_id}: {detail} "
+                  f"(download_started_ok={markers_ok}, download_agent={download_agent or 'unknown'})"
               )
 
-          if attempt in agents:
-              chosen = agents[attempt]
-          elif agents and attempt not in started:
-              # Cell was not re-run this attempt; reuse latest successful agent output.
-              chosen = agents[max(agents)]
-          else:
-              chosen = None
-
-          if chosen is None:
-              fail(
-                  f"No usable agent artifact for {app_id} "
-                  f"(download_agent={download_outcome or 'unknown'})"
-              )
-
-          print(f"Using agent artifact {chosen}")
+          print(f"Using agent artifact {chosen} (attempt {_attempt})")
           with out.open("a", encoding="utf-8") as fh:
               fh.write(f"agent_dir={chosen}\n")
           PY
@@ -541,6 +535,7 @@ jobs:
           persist-credentials: false
 
       - name: Download started markers (all attempts)
+        id: download_started
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
@@ -554,8 +549,8 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           # Include every run_attempt so "Re-run failed jobs" still sees the cell that
-          # passed on an earlier attempt. load_report_env.py refuses stale passes when
-          # the current attempt started but uploaded no report.
+          # passed on an earlier attempt. load_report_env.py requires the report for the
+          # latest started attempt and only falls back after marker download succeeds.
           pattern: test-bisect-report-*-${{ github.run_id }}-*
           merge-multiple: false
           path: ${{ runner.temp }}/test-bisect-report
@@ -566,7 +561,8 @@ jobs:
         env:
           REPORT_ROOT: ${{ runner.temp }}/test-bisect-report
           GITHUB_RUN_ID: ${{ github.run_id }}
-          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          DOWNLOAD_STARTED_OUTCOME: ${{ steps.download_started.outcome }}
+          PYTHONPATH: ${{ github.workspace }}/.github/test-bisect
         run: |
           set -euo pipefail
           ls -laR "${REPORT_ROOT}" || true

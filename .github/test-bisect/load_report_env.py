@@ -9,6 +9,8 @@ import re
 import sys
 from pathlib import Path
 
+import attempt_artifacts
+
 ALLOWED_OUTCOMES = frozenset({"success", "failure", "cancelled", "skipped"})
 APP_IDS = ("expo_rn", "android_native")
 REPORT_RE = re.compile(
@@ -77,19 +79,7 @@ def _index_dirs(report_root: Path, run_id: str, pattern: re.Pattern[str]) -> dic
     return found
 
 
-def _latest(attempts: dict[int, Path]) -> tuple[int, Path] | None:
-    if not attempts:
-        return None
-    attempt = max(attempts)
-    return attempt, attempts[attempt]
-
-
-def _missing_current_attempt_outcomes(app_id: str, current_attempt: int) -> dict[str, str]:
-    """Mark a cell as error when this attempt started but produced no report artifact."""
-    note = (
-        f"matrix leg started on attempt {current_attempt} but no report artifact was uploaded "
-        f"(timed out or failed before staging); refusing to reuse an older pass"
-    )
+def _synthetic_failure(app_id: str, note: str) -> dict[str, str]:
     print(f"error: {app_id}: {note}", file=sys.stderr)
     return {
         "paths_outcome": "failure",
@@ -103,28 +93,28 @@ def select_report_dirs(
     report_root: Path,
     *,
     run_id: str,
-    current_attempt: int,
+    markers_download_ok: bool,
 ) -> dict[str, tuple[Path | None, dict[str, str] | None]]:
     """
     Choose a report directory per app.
 
-    If a started marker exists for the current attempt, only that attempt's report
-    may be used; missing report → synthetic failure (no stale pass).
-    Otherwise fall back to the latest report across attempts (cell not re-run).
+    Require the report for the latest started attempt when markers are known.
+    Fallback to an older report only after marker download succeeded and no start
+    was recorded for that cell.
     """
     reports = _index_dirs(report_root, run_id, REPORT_RE)
     started = _index_dirs(report_root, run_id, STARTED_RE)
     selected: dict[str, tuple[Path | None, dict[str, str] | None]] = {}
     for app_id in APP_IDS:
-        if current_attempt in started[app_id]:
-            report_dir = reports[app_id].get(current_attempt)
-            if report_dir is None:
-                selected[app_id] = (None, _missing_current_attempt_outcomes(app_id, current_attempt))
-            else:
-                selected[app_id] = (report_dir, None)
-            continue
-        latest = _latest(reports[app_id])
-        selected[app_id] = (latest[1], None) if latest else (None, None)
+        _attempt, report_dir, error = attempt_artifacts.select_matching_started_attempt(
+            started_attempts=started[app_id],
+            artifact_attempts=reports[app_id],
+            markers_download_ok=markers_download_ok,
+        )
+        if error:
+            selected[app_id] = (None, _synthetic_failure(app_id, error))
+        else:
+            selected[app_id] = (report_dir if isinstance(report_dir, Path) else None, None)
     return selected
 
 
@@ -132,7 +122,8 @@ def main() -> int:
     report_root = Path(os.environ["REPORT_ROOT"])
     run_id = (os.environ.get("GITHUB_RUN_ID") or "").strip()
     github_env = Path(os.environ["GITHUB_ENV"])
-    current_attempt = int((os.environ.get("GITHUB_RUN_ATTEMPT") or "1").strip() or "1")
+    markers_outcome = (os.environ.get("DOWNLOAD_STARTED_OUTCOME") or "").strip().lower()
+    markers_download_ok = markers_outcome == "success"
     if not run_id:
         print("GITHUB_RUN_ID is required", file=sys.stderr)
         return 1
@@ -141,7 +132,9 @@ def main() -> int:
     selected_root.mkdir(parents=True, exist_ok=True)
 
     choices = select_report_dirs(
-        report_root, run_id=run_id, current_attempt=current_attempt
+        report_root,
+        run_id=run_id,
+        markers_download_ok=markers_download_ok,
     )
     print(
         "Selected report dirs: "
