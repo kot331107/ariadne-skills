@@ -47,7 +47,7 @@ export default function Index() {
           />
           <Text style={styles.eyebrow}>Fixture app</Text>
           <Text style={styles.subtitle}>
-            Sample desktop content for Expo Go checks on simulator and emulator.
+            Sample desktop content for development build checks on simulator and emulator.
           </Text>
         </View>
 
