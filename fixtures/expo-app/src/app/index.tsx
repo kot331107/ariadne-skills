@@ -16,7 +16,7 @@ const logo = require('../../assets/images/ariadne-skills.jpg');
 const SHORTCUTS = [
   { id: 'inbox', title: 'Inbox', detail: '8 unread', color: '#4F46E5' },
   { id: 'calendar', title: 'Calendar', detail: 'Today', color: '#22C55E' },
-  { id: 'notes', title: 'Notes', detail: '3 drafts', color: '#F59E0B' },
+  { id: 'notes', title: 'Notes', detail: 'Drafts', color: '#F59E0B' },
   { id: 'settings', title: 'Settings', detail: 'Account', color: '#A855F7' },
 ] as const;
 
