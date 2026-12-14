@@ -92,10 +92,9 @@ jobs:
       verify_outcome: ${{ steps.verify.outcome }}
       report_artifact: ${{ steps.report_artifact_name.outputs.name }}
     env:
-      BAD_TIP: 246366bc4593cb21984f2be6a3855426f05808bc
+      BAD_TIP: bb63b9a85248ed80d36cd69abc715e94b6e69c9d
       # Composer 2.5 standard speed (not Fast). Unspecified --mode is agent mode.
       CURSOR_MODEL: "composer-2.5[fast=false]"
-      EXPO_GO_VERSION: "58.0.5"
 
     steps:
       # issue_comment runs the workflow from the default branch. Load the harness from
@@ -127,6 +126,12 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Enable Corepack (Yarn 4)
         run: corepack enable
 
@@ -144,14 +149,6 @@ jobs:
           fi
           argent --version
 
-      - name: Download Expo Go APK (SDK 58)
-        run: |
-          mkdir -p "${RUNNER_TEMP}/expo-go"
-          curl -fsSL \
-            "https://github.com/expo/expo-go-releases/releases/download/Expo-Go-${EXPO_GO_VERSION}/Expo-Go-${EXPO_GO_VERSION}.apk" \
-            -o "${RUNNER_TEMP}/expo-go/Expo-Go.apk"
-          test -s "${RUNNER_TEMP}/expo-go/Expo-Go.apk"
-
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -165,20 +162,19 @@ jobs:
           test -d "$HARNESS"
           test -f "$HARNESS/run-agent.sh"
           test -f "$HARNESS/verify.py"
-          test -f "$HARNESS/prompt-expo-go.md"
+          test -f "$HARNESS/prompt-expo-dev-build.md"
           test -f "$HARNESS/comment-result.py"
           echo "skill_dir=${GITHUB_WORKSPACE}/pr/skills/search-first-bad-commit" >> "$GITHUB_OUTPUT"
           echo "fixture_root=${GITHUB_WORKSPACE}/fixture" >> "$GITHUB_OUTPUT"
           echo "culprit_file=${RUNNER_TEMP}/test-bisect-culprit.txt" >> "$GITHUB_OUTPUT"
           echo "trace_file=${RUNNER_TEMP}/test-bisect-cursor.stream.jsonl" >> "$GITHUB_OUTPUT"
-          echo "prompt_template=${HARNESS}/prompt-expo-go.md" >> "$GITHUB_OUTPUT"
+          echo "prompt_template=${HARNESS}/prompt-expo-dev-build.md" >> "$GITHUB_OUTPUT"
           echo "run_agent=${HARNESS}/run-agent.sh" >> "$GITHUB_OUTPUT"
           echo "verify_py=${HARNESS}/verify.py" >> "$GITHUB_OUTPUT"
           echo "platform_json=${RUNNER_TEMP}/test-bisect-expo-rn.json" >> "$GITHUB_OUTPUT"
-          echo "expo_go_apk=${RUNNER_TEMP}/expo-go/Expo-Go.apk" >> "$GITHUB_OUTPUT"
           chmod +x "${HARNESS}/run-agent.sh"
 
-      - name: Run Expo Go bisect on Android emulator
+      - name: Run Expo Development Build bisect on Android emulator
         id: agent
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
@@ -189,7 +185,6 @@ jobs:
           CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
           TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
           PROMPT_TEMPLATE: ${{ steps.paths.outputs.prompt_template }}
-          EXPO_GO_APK: ${{ steps.paths.outputs.expo_go_apk }}
           CURSOR_MODEL: ${{ env.CURSOR_MODEL }}
         with:
           api-level: 35

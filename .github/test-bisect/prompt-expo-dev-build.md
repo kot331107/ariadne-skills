@@ -1,4 +1,4 @@
-# test-bisect CI — Expo Go on Android
+# test-bisect CI — Expo Development Build on Android
 
 You are running a non-interactive CI bisect. Do not ask questions. Use the fixed inputs below.
 
@@ -8,8 +8,8 @@ You are running a non-interactive CI bisect. Do not ask questions. Use the fixed
   - Follow `{{SKILL_DIR}}/SKILL.md` and its references under `{{SKILL_DIR}}/references/`.
   - Snapshot that skill directory into your run_dir exactly as the skill requires (`cp -R`), then read only from the snapshot.
 - **Repo under test (`repo_root`):** `{{FIXTURE_ROOT}}`
-  - All git checkouts, installs, Metro, and the Expo app live here.
-  - Working directory for shell commands that touch the app: `{{FIXTURE_ROOT}}/fixtures/expo-app` when installing or starting Metro; git commands use `{{FIXTURE_ROOT}}`.
+  - All git checkouts, installs, native builds, Metro, and the Expo app live here.
+  - Working directory for shell commands that touch the app: `{{FIXTURE_ROOT}}/fixtures/expo-app` when installing, prebuilding, building, or starting Metro; git commands use `{{FIXTURE_ROOT}}`.
 
 ## Fixed inputs (do not ask)
 
@@ -17,8 +17,8 @@ You are running a non-interactive CI bisect. Do not ask questions. Use the fixed
 |---|---|
 | platform | `android` |
 | app | `fixtures/expo-app` |
-| bad_commit | `246366bc4593cb21984f2be6a3855426f05808bc` |
-| good_commit | `6db1dde50fd7932fb113c87ac6794d3837bae866` |
+| bad_commit | `bb63b9a85248ed80d36cd69abc715e94b6e69c9d` |
+| good_commit | `faab670dce6a941f53988fd70abeed4641c08ba4` |
 | app_state | `fresh` |
 | workspace | `in-place` (inside `{{FIXTURE_ROOT}}` only) |
 | home_screen_element | `Depth increment` |
@@ -28,15 +28,16 @@ You are running a non-interactive CI bisect. Do not ask questions. Use the fixed
 ## Environment already prepared
 
 - An Android emulator is already booted. Use Argent `list-devices` and take that emulator. Do **not** boot another device.
-- Expo Go for SDK 58 is already installed (`host.exp.exponent`). Do **not** run `expo prebuild`, `expo run:android`, or any native rebuild.
-- This is an **Expo Go** run: after each commit checkout, start or reload Metro with `CI` unset (`env -u CI yarn expo start --localhost` from `fixtures/expo-app`), open the app in Expo Go, and let JS reload. Prefer Metro file watching over rebuilding.
-- Argent MCP tools are available. Load Argent skills through Argent’s `get-skill` when needed (`argent-create-e2e`, device interact, etc.).
+- This is an **Expo development build** run for package `com.ariadne.expoapp`. Do **not** install or open Expo Go (`host.exp.exponent`).
+- Follow the skill’s React Native / Expo build file: install this commit’s deps, run Expo CNG `prebuild --clean` when a native rebuild is needed, then build/install with `CI=1` on the build command only, e.g. `CI=1 yarn expo run:android --device <device_id> --no-bundler` from `fixtures/expo-app`. Reuse the installed binary when the build file says the native fingerprint is unchanged.
+- After each commit checkout that needs JS only, start or reload Metro with `CI` unset (`env -u CI yarn expo start --localhost` from `fixtures/expo-app`). Prefer Metro file watching over rebuilding when native code is unchanged.
+- Argent MCP tools are available. Load Argent skills through Argent’s `get-skill` when needed (`argent-create-e2e`, device interact, etc.). Launch and drive **`com.ariadne.expoapp`** (via `launch-app` / `restart-app` / flow launch), never Expo Go.
 - Do not read, search, or modify anything under `.github/`. Do not read CI logs, secrets, or `{{CULPRIT_FILE}}` before you write it.
-- Full shell access is allowed for git, yarn, Metro, and adb as the skill describes.
+- Full shell access is allowed for git, yarn, prebuild, Gradle, Metro, and adb as the skill describes.
 
 ## What to do
 
-1. Follow the skill end-to-end for this Expo / React Native Android + Expo Go setup with the inputs above.
+1. Follow the skill end-to-end for this Expo / React Native Android **development build** setup with the inputs above.
 2. Drive every GOOD/BAD verdict with Argent on the emulator (tap `Depth increment`, read `Depth value` from the accessibility tree or screenshot). Do not invent verdicts from git diffs alone.
 3. After the mandatory confirm step (GOOD on the culprit’s first parent, BAD on the culprit), write **only** the full 40-character culprit SHA and a trailing newline to:
 

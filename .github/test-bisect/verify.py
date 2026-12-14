@@ -50,6 +50,13 @@ OBSERVE_MARKERS = (
 
 INCREMENT_LABEL = "Depth increment"
 VALUE_LABEL = "Depth value"
+APP_PACKAGE = "com.ariadne.expoapp"
+EXPO_GO_PACKAGE = "host.exp.exponent"
+LAUNCH_MARKERS = (
+    "launch-app",
+    "restart-app",
+    "reinstall-app",
+)
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 # Exact quoted accessibility label only — not Activity copy that merely mentions the phrase.
 # Legacy: button "Depth increment" (x,y,w,h) tap=(tx,ty)
@@ -392,6 +399,17 @@ def _task_conversation_steps(body: dict[str, Any]) -> list[object]:
     return steps if isinstance(steps, list) else []
 
 
+def params_target_app_package(params: object, package: str) -> bool:
+    """True when launch-style params target the given Android package / bundle id."""
+    if not isinstance(params, dict):
+        return blob_has(_dump(params), package)
+    for key in ("bundleId", "bundle_id", "package", "packageName", "appId"):
+        raw = params.get(key)
+        if isinstance(raw, str) and raw.strip() == package:
+            return True
+    return blob_has(_dump(params), package)
+
+
 def parse_trace(path: Path) -> tuple[bool, str]:
     if not path.is_file():
         return False, f"missing Cursor CLI trace: {path}"
@@ -399,17 +417,31 @@ def parse_trace(path: Path) -> tuple[bool, str]:
     pending: dict[str, dict[str, Any]] = {}
     increment_targets: list[IncrementTarget] = []
     increment_flows: set[str] = set()
+    launched_dev_build = False
     interacted = False
     observed_after = False
+    launch_detail = f"no successful Argent launch of {APP_PACKAGE}"
     interact_detail = "no successful Argent execution of Depth increment"
     observe_detail = "no successful Argent check of Depth value after the interaction"
 
     def apply_call(name: str, params: object, output: object) -> None:
-        nonlocal interacted, observed_after, interact_detail, observe_detail, increment_targets
+        nonlocal launched_dev_build, interacted, observed_after
+        nonlocal launch_detail, interact_detail, observe_detail, increment_targets
         params_blob = _dump(params)
         # Keep newlines from content[].text; do not JSON-escape the tree into one line.
         result_blob = extract_tool_result_text(output)
         combined = f"{params_blob}\n{result_blob}"
+
+        # Development build must be launched (never Expo Go alone).
+        if matches_any(name, LAUNCH_MARKERS):
+            if params_target_app_package(params, APP_PACKAGE):
+                launched_dev_build = True
+                launch_detail = f"launched {APP_PACKAGE} via {name!r}"
+            elif params_target_app_package(params, EXPO_GO_PACKAGE):
+                launch_detail = (
+                    f"saw {name!r} for {EXPO_GO_PACKAGE}, "
+                    f"expected {APP_PACKAGE}"
+                )
 
         # Refresh Depth increment hit-targets from the latest UI tree dump.
         if matches_any(name, TREE_MARKERS):
@@ -419,15 +451,35 @@ def parse_trace(path: Path) -> tuple[bool, str]:
             if found:
                 increment_targets = found
 
-        # Bind Depth increment steps to a specific recorded flow identity.
+        # Bind Depth increment / launch steps to a specific recorded flow identity.
         if matches_any(name, FLOW_RECORD_MARKERS):
             identity = flow_identity(params, result_blob)
-            if identity and (
-                matches_any(name, ("e2e-add-step",))
-                and step_targets_increment(params, result_blob, increment_targets)
-            ):
-                increment_flows.add(identity)
+            if identity and matches_any(name, ("e2e-add-step",)):
+                if step_targets_increment(params, result_blob, increment_targets):
+                    increment_flows.add(identity)
+                command = ""
+                if isinstance(params, dict):
+                    command = str(params.get("command") or "")
+                step_args = parse_args_field(params)
+                if matches_any(command, LAUNCH_MARKERS) and params_target_app_package(
+                    step_args if step_args is not None else params,
+                    APP_PACKAGE,
+                ):
+                    launched_dev_build = True
+                    launch_detail = (
+                        f"recorded {command!r} for {APP_PACKAGE} in flow {identity!r}"
+                    )
             # start/finish alone do not mark the flow; steps do.
+
+        # Replaying a flow that recorded a launch of the development build counts.
+        if matches_any(name, EXECUTE_MARKERS) and launched_dev_build is False:
+            identity = flow_identity(params, result_blob)
+            if identity and (
+                params_target_app_package(params, APP_PACKAGE)
+                or blob_has(combined, APP_PACKAGE)
+            ):
+                launched_dev_build = True
+                launch_detail = f"executed flow {identity!r} targeting {APP_PACKAGE}"
 
         # Direct taps / sequences aimed at the control.
         if matches_any(name, TAP_MARKERS + SEQUENCE_MARKERS):
@@ -545,13 +597,19 @@ def parse_trace(path: Path) -> tuple[bool, str]:
             pending.pop(key, None)
             apply_cursor_body(kind, body)
 
-    if interacted and observed_after:
-        return True, f"{interact_detail}; {observe_detail}"
-    if not interacted and not observed_after:
-        return False, f"{interact_detail}; {observe_detail}"
+    if launched_dev_build and interacted and observed_after:
+        return True, f"{launch_detail}; {interact_detail}; {observe_detail}"
+    details = [launch_detail, interact_detail, observe_detail]
+    if not launched_dev_build and not interacted and not observed_after:
+        return False, "; ".join(details)
+    missing: list[str] = []
+    if not launched_dev_build:
+        missing.append(launch_detail)
     if not interacted:
-        return False, interact_detail
-    return False, observe_detail
+        missing.append(interact_detail)
+    if not observed_after:
+        missing.append(observe_detail)
+    return False, "; ".join(missing)
 
 
 def read_reported_sha(path: Path) -> tuple[str | None, str]:
@@ -574,7 +632,7 @@ def write_summary(
     lines = [
         "### test-bisect",
         "",
-        "- Platform: Expo Go on Android (Expo / RN column)",
+        "- Platform: Expo Development Build on Android",
         f"- Argent counter check: {'pass' if argent_ok else 'fail'} ({argent_detail})",
         f"- Reported SHA: `{reported}`" if reported else "- Reported SHA: _(missing)_",
         f"- Result: {'pass' if overall_ok else 'fail'}",

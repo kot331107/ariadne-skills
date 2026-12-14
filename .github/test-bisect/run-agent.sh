@@ -7,7 +7,6 @@ FIXTURE_ROOT="${FIXTURE_ROOT:?}"
 CULPRIT_FILE="${CULPRIT_FILE:?}"
 TRACE_FILE="${TRACE_FILE:?}"
 PROMPT_TEMPLATE="${PROMPT_TEMPLATE:?}"
-EXPO_GO_APK="${EXPO_GO_APK:?}"
 # Standard (non-Fast) Composer 2.5. Default CLI mode is agent, not plan/ask.
 CURSOR_MODEL="${CURSOR_MODEL:-composer-2.5[fast=false]}"
 
@@ -21,9 +20,6 @@ adb wait-for-device
 adb shell settings put global window_animation_scale 0 || true
 adb shell settings put global transition_animation_scale 0 || true
 adb shell settings put global animator_duration_scale 0 || true
-
-echo "Installing Expo Go from ${EXPO_GO_APK}"
-adb install -r "$EXPO_GO_APK"
 
 # Cursor CLI + Argent MCP (user-level, outside both checkouts)
 mkdir -p "${HOME}/.cursor/skills"

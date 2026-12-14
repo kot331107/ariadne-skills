@@ -18,8 +18,8 @@ Use **one repository secret per fixture/app**, not a single multi-hash blob:
 
 | Pattern | Example |
 | --- | --- |
-| `TEST_BISECT_EXPECTED_SHA_<APP>` | `TEST_BISECT_EXPECTED_SHA` (current Expo Go), later e.g. `TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE` |
+| `TEST_BISECT_EXPECTED_SHA_<APP>` | `TEST_BISECT_EXPECTED_SHA` (current Expo Development Build), later e.g. `TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE` |
 
-**Why not one JSON collection of all hashes:** a shared secret is harder to rotate per app, easier to mis-key in the workflow, and couples unrelated fixtures. One secret per app matches the existing Expo Go setup and keeps each matrix cell’s wiring obvious.
+**Why not one JSON collection of all hashes:** a shared secret is harder to rotate per app, easier to mis-key in the workflow, and couples unrelated fixtures. One secret per app matches the existing Expo Development Build setup and keeps each matrix cell’s wiring obvious.
 
 Wire each cell to its own secret in the workflow (or map `app id → secret` explicitly in YAML). Never pass the expected SHA into the agent prompt or `CURSOR_*` / skill context.
