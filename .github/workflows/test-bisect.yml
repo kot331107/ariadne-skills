@@ -202,8 +202,7 @@ jobs:
           TEST_BISECT_TRACE: ${{ steps.paths.outputs.trace_file }}
           TEST_BISECT_CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
           TEST_BISECT_PLATFORM_JSON: ${{ steps.paths.outputs.platform_json }}
-          # Prefer the renamed secret; fall back so existing setups keep working.
-          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA || secrets.MOBILE_BISECT_EXPECTED_SHA }}
+          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA }}
         run: python3 "${{ steps.paths.outputs.verify_py }}"
 
       # continue-on-error lets verify run after a failed agent; this keeps the job red.
