@@ -117,7 +117,7 @@ export default function Index() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#111827',
+    backgroundColor: '#0B1220',
   },
   content: {
     paddingHorizontal: 22,
