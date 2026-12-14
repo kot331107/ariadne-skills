@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0B0F14',
   },
   eyebrow: {
-    color: '#BFDBFE',
+    color: '#93C5FD',
     fontSize: 13,
     fontWeight: '600',
     letterSpacing: 0.4,
