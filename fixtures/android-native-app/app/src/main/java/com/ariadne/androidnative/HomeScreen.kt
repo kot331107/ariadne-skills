@@ -60,7 +60,7 @@ private val shortcuts = listOf(
 
 private val activity = listOf(
     ActivityItem("1", "Welcome to Ariadne", "Fixture app for skill and UI testing."),
-    ActivityItem("2", "Emulator check", "Verify the Compose home screen renders on Android."),
+    ActivityItem("2", "Emulator check", "Confirm the Compose home screen renders on the Android emulator."),
     ActivityItem("3", "Argent flow", "Tap shortcuts and Depth increment to exercise gestures."),
     ActivityItem("4", "Depth checks", "Use Depth increment when validating interaction flows."),
     ActivityItem("5", "Shortcut taps", "Select Inbox or Calendar to confirm tile selection state."),
