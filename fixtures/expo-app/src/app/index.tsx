@@ -45,7 +45,7 @@ export default function Index() {
             contentFit="cover"
             accessibilityLabel="Ariadne Skills logo"
           />
-          <Text style={styles.eyebrow}>Fixture app</Text>
+          <Text style={styles.eyebrow}>Development fixture</Text>
           <Text style={styles.subtitle}>
             Sample desktop content for development build checks on simulator and emulator.
           </Text>
