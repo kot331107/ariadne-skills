@@ -46,6 +46,7 @@ def select_newest_report_for_latest_agent(
     reports_by_attempt: dict[int, object],
     source_agent_by_report: dict[int, int],
     markers_download_ok: bool,
+    reports_download_ok: bool,
 ) -> tuple[int | None, object | None, str | None]:
     """
     Return (report_attempt, report, error).
@@ -53,10 +54,17 @@ def select_newest_report_for_latest_agent(
     Prefer the newest verification report whose ``source_agent_attempt`` matches the
     latest agent start. That way a verifier-only retry (new report, same agent) wins
     over the older failing report for the same agent attempt.
+
+    Both marker and report artifact downloads must succeed before any result is trusted;
+    a partial report download can otherwise hide a newer failure and revive an older pass.
     """
     if not markers_download_ok:
         return None, None, (
             "started-marker download did not succeed; refusing to fall back to an older artifact"
+        )
+    if not reports_download_ok:
+        return None, None, (
+            "report-artifact download did not succeed; refusing to select from a partial download"
         )
 
     if not reports_by_attempt:

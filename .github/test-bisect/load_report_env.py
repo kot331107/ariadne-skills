@@ -110,12 +110,13 @@ def select_report_dirs(
     *,
     run_id: str,
     markers_download_ok: bool,
+    reports_download_ok: bool,
 ) -> dict[str, tuple[Path | None, dict[str, str] | None]]:
     """
     Choose a report directory per app.
 
     Use the newest verification report whose source_agent_attempt matches the latest
-    agent start. Fallback requires a successful marker download.
+    agent start. Requires successful marker and report downloads before selection.
     """
     reports = _index_dirs(report_root, run_id, REPORT_RE)
     started = _index_dirs(report_root, run_id, STARTED_RE)
@@ -132,6 +133,7 @@ def select_report_dirs(
             reports_by_attempt=reports[app_id],
             source_agent_by_report=source_by_report,
             markers_download_ok=markers_download_ok,
+            reports_download_ok=reports_download_ok,
         )
         if error:
             selected[app_id] = (None, _synthetic_failure(app_id, error))
@@ -145,7 +147,9 @@ def main() -> int:
     run_id = (os.environ.get("GITHUB_RUN_ID") or "").strip()
     github_env = Path(os.environ["GITHUB_ENV"])
     markers_outcome = (os.environ.get("DOWNLOAD_STARTED_OUTCOME") or "").strip().lower()
+    reports_outcome = (os.environ.get("DOWNLOAD_REPORT_OUTCOME") or "").strip().lower()
     markers_download_ok = markers_outcome == "success"
+    reports_download_ok = reports_outcome == "success"
     if not run_id:
         print("GITHUB_RUN_ID is required", file=sys.stderr)
         return 1
@@ -157,6 +161,7 @@ def main() -> int:
         report_root,
         run_id=run_id,
         markers_download_ok=markers_download_ok,
+        reports_download_ok=reports_download_ok,
     )
     print(
         "Selected report dirs: "
@@ -207,8 +212,8 @@ def main() -> int:
         handle.write("\n".join(env_lines) + "\n")
 
     # Diagnostics are on GITHUB_ENV for the comment step; still fail the job when
-    # selection could not trust artifacts (e.g. marker download failure).
-    if had_selection_error or not markers_download_ok:
+    # selection could not trust artifacts (e.g. marker/report download failure).
+    if had_selection_error or not markers_download_ok or not reports_download_ok:
         return 1
     return 0
 

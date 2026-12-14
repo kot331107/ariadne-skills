@@ -555,8 +555,8 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           # Include every run_attempt so "Re-run failed jobs" still sees the cell that
-          # passed on an earlier attempt. load_report_env.py requires the report for the
-          # latest started attempt and only falls back after marker download succeeds.
+          # passed on an earlier attempt. load_report_env.py requires both marker and
+          # report downloads to succeed before trusting any selected result.
           pattern: test-bisect-report-*-${{ github.run_id }}-*
           merge-multiple: false
           path: ${{ runner.temp }}/test-bisect-report
@@ -569,12 +569,13 @@ jobs:
           REPORT_ROOT: ${{ runner.temp }}/test-bisect-report
           GITHUB_RUN_ID: ${{ github.run_id }}
           DOWNLOAD_STARTED_OUTCOME: ${{ steps.download_started.outcome }}
+          DOWNLOAD_REPORT_OUTCOME: ${{ steps.download.outcome }}
           PYTHONPATH: ${{ github.workspace }}/.github/test-bisect
         run: |
           set -euo pipefail
           ls -laR "${REPORT_ROOT}" || true
           # Writes GITHUB_ENV for the comment, then exits non-zero on selection errors
-          # (e.g. marker download failure) so the job cannot stay green.
+          # (e.g. marker/report download failure) so the job cannot stay green.
           python3 .github/test-bisect/load_report_env.py
 
       - name: Post platform result matrix on the PR
