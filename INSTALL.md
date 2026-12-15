@@ -6,6 +6,10 @@ You are installing the **`search-first-bad-commit`** skill from [kot331107/ariad
 
 **Skill name:** `search-first-bad-commit`
 
+For Claude Code in a managed environment, start with [Manual install](#manual-install) if package runners are restricted. Claude Code loads project skills directly from `.claude/skills/`. [Claude Code skill locations](https://code.claude.com/docs/en/skills#where-skills-live)
+
+If `npx`, `bunx`, or the Skills CLI is unavailable, fails, or is denied, check whether the attempt already installed any files. For a fresh install, continue with **Manual install** at the same scope if your environment permits fetching and writing the skill files. The original install request covers that path. If an existing copy needs replacement, follow the overwrite check below. If the policy blocks the source fetch, the destination write, or loading project skills, report the specific block and stop. A denial of the install itself applies to every installation method.
+
 ---
 
 ## Argent MCP (prerequisite for running bisect)
@@ -32,16 +36,16 @@ Before the user runs a bisect, check whether Argent MCP tools are available (e.g
 
 Use the [Skills CLI](https://skills.sh) (`skills` on npm). It detects the current coding agent (Cursor, Claude Code, Codex, and others), copies the skill into the correct location, and records the source in **`skills-lock.json`** at the project root (project scope) or **`.skill-lock.json`** in the CLI global state directory (user-wide install) for later updates.
 
-From the **project root** (or explain which directory you are using):
+From the **project root** (or explain which directory you are using), target the current host with `--agent`. These examples use `claude-code`. Use `cursor` or `codex` for those hosts. If the project uses Bun and the runner is permitted, substitute `bunx skills@latest` for `npx --yes skills@latest` throughout.
 
 ```bash
-npx --yes skills@latest add kot331107/ariadne-skills/skills/search-first-bad-commit --project
+npx --yes skills@latest add kot331107/ariadne-skills --skill search-first-bad-commit --project --agent claude-code --yes
 ```
 
 For **user-wide** install (only when requested):
 
 ```bash
-npx --yes skills@latest add kot331107/ariadne-skills/skills/search-first-bad-commit --global
+npx --yes skills@latest add kot331107/ariadne-skills --skill search-first-bad-commit --global --agent claude-code --yes
 ```
 
 If the CLI is unavailable or fails, use the manual install below and still record source (see **Record the source**). If the CLI succeeds but the lock has no **`commit`**, still complete **Verify after install** step 4.
@@ -49,7 +53,7 @@ If the CLI is unavailable or fails, use the manual install below and still recor
 ### Verify after install
 
 1. Resolve the on-disk directory from the CLI listing (paths only — **`skills list` does not report commit**):
-   - **Project scope:** `npx --yes skills@latest list --project`
+   - **Project scope:** `npx --yes skills@latest list`
    - **User-wide:** `npx --yes skills@latest list --global`
    Read the matching lockfile entry (`skills-lock.json` at the project root for project installs; **`.skill-lock.json`** in the CLI global state directory for user-wide). Use **`commit`** when present (full SHA) as the installed revision. Treat **`ref`** as the branch or tag name only — **do not** re-resolve a moving branch (e.g. `main`) at update time and treat that as the baseline. If **`commit`** is missing, use **`computedHash`** (project) with the [lock-file content hash rules](https://github.com/vercel-labs/skills#lock-file-content-hash) only as a hint — still run a **full directory comparison** before updates; for user-wide GitHub skills, **`skillFolderHash`** is a **Git tree SHA** (not a content digest) — use it as the baseline tree or **ask the user to confirm** the install commit. Manual installs may record **`contentHash`** the same way as project **`computedHash`**. Typical project paths include `.agents/skills/search-first-bad-commit/`, `.cursor/skills/search-first-bad-commit/`, `.claude/skills/search-first-bad-commit/`, and `.codex/skills/search-first-bad-commit/` — exact path depends on the host.
 2. Confirm these exist:
@@ -69,97 +73,6 @@ If the CLI is unavailable or fails, use the manual install below and still recor
    - Write or update **`.search-first-bad-commit-install.json`** next to the lock (project root or CLI global state) with **`"installer": "skills-cli"`**, **`destination`** (absolute path), **`scope`** (`project` or `global`), **`source`**: `kot331107/ariadne-skills/skills/search-first-bad-commit`, and **`resolvedCommit`** when verification succeeded. Optionally set **`contentHash`** when the lock has **`computedHash`**.
    - After a successful **`skills update`**, if the lock still has no **`commit`**, refresh **`resolvedCommit`** (and **`contentHash`** / **`destination`** if they changed) using the same full-tree verification — never refresh from hash match or **`ref`** checkout alone.
 
-```bash
-# Example: verify installed copy before writing resolvedCommit (step 4).
-INSTALLED_DIR="/absolute/path/from/list"   # installed skill directory
-SCOPE="project"                           # project or global (matches lock scope)
-LOCK_HASH=""                              # computedHash or skillFolderHash from lock
-LOCK_REF="main"                           # lock ref; use an immutable tag when present
-CANDIDATE_COMMIT=""                       # set only after full-tree + lock-hash verification
-
-TMP_VERIFY="$(mktemp -d)"
-trap 'rm -rf "$TMP_VERIFY"' EXIT
-git clone --depth 50 "https://github.com/kot331107/ariadne-skills.git" "$TMP_VERIFY/repo" || { echo "Could not clone for verification"; exit 1; }
-
-skill_tree_matches_lock_hash() {
-  local dir="$1"
-  [ -z "$LOCK_HASH" ] && return 0
-  if [ "$SCOPE" = "global" ]; then
-    return 1   # global lock uses skillFolderHash (Git tree SHA); checked per commit in lock_hash_agrees
-  fi
-  # Project computedHash — recompute on $dir using Skills CLI content-hash rules (see step 4 prose).
-  local digest
-  digest="$(npx --yes skills@latest lock hash --path "$dir" 2>/dev/null | tr -d '[:space:]')" || return 1
-  [ "$digest" = "$LOCK_HASH" ]
-}
-
-lock_hash_agrees() {
-  local sha="$1"
-  local upstream="$TMP_VERIFY/repo/skills/search-first-bad-commit"
-  [ -z "$LOCK_HASH" ] && return 0
-  if [ "$SCOPE" = "global" ]; then
-    local tree_sha
-    tree_sha="$(git -C "$TMP_VERIFY/repo" rev-parse "$sha:skills/search-first-bad-commit" 2>/dev/null)" || return 1
-    [ "$tree_sha" = "$LOCK_HASH" ]
-  else
-    skill_tree_matches_lock_hash "$upstream" && skill_tree_matches_lock_hash "$INSTALLED_DIR"
-  fi
-}
-
-try_candidate() {
-  local sha="$1"
-  local upstream="$TMP_VERIFY/checkout"
-  rm -rf "$upstream"
-  git -C "$TMP_VERIFY/repo" fetch --depth 1 origin "$sha" || return 1
-  git -C "$TMP_VERIFY/repo" checkout --detach FETCH_HEAD || return 1
-  upstream="$TMP_VERIFY/repo/skills/search-first-bad-commit"
-  diff -rq "$upstream" "$INSTALLED_DIR" >/dev/null 2>&1 || return 1
-  lock_hash_agrees "$sha"
-}
-
-lock_ref_is_tag() {
-  [ -n "$LOCK_REF" ] && git -C "$TMP_VERIFY/repo" ls-remote --exit-code --tags origin "refs/tags/$LOCK_REF" >/dev/null 2>&1
-}
-
-# Pinned tag (with or without a v prefix): resolve to commit SHA, verify once; do not fall back to other commits.
-if lock_ref_is_tag; then
-  git -C "$TMP_VERIFY/repo" fetch --depth 1 origin "refs/tags/$LOCK_REF" || { echo "Could not fetch tag $LOCK_REF"; exit 1; }
-  CANDIDATE_COMMIT="$(git -C "$TMP_VERIFY/repo" rev-parse FETCH_HEAD^{commit})"
-  if try_candidate "$CANDIDATE_COMMIT"; then
-    echo "resolvedCommit=$CANDIDATE_COMMIT"
-  else
-    echo "Tag $LOCK_REF did not verify against installed tree and lock — do not write resolvedCommit"
-    exit 1
-  fi
-fi
-
-MATCH_COUNT=0
-if [ -z "$CANDIDATE_COMMIT" ] && [ -n "$LOCK_REF" ] && ! lock_ref_is_tag; then
-  git -C "$TMP_VERIFY/repo" fetch --depth 50 origin "$LOCK_REF" || true
-  while IFS= read -r sha; do
-  [ -z "$sha" ] && continue
-  if try_candidate "$sha"; then
-    CANDIDATE_COMMIT="$sha"
-    MATCH_COUNT=$((MATCH_COUNT + 1))
-    [ "$MATCH_COUNT" -gt 1 ] && break
-  fi
-  done < <(git -C "$TMP_VERIFY/repo" rev-list FETCH_HEAD -- skills/search-first-bad-commit)
-  if [ "$MATCH_COUNT" -eq 1 ]; then
-    echo "resolvedCommit=$CANDIDATE_COMMIT"
-  else
-    CANDIDATE_COMMIT=""
-  fi
-fi
-# If still empty: enumerate commits matching LOCK_HASH (CLI rules), try_candidate each; require a unique clean match.
-
-if [ -z "$CANDIDATE_COMMIT" ]; then
-  echo "Could not verify installed tree against upstream — do not write resolvedCommit yet"
-  exit 1
-fi
-rm -rf "$TMP_VERIFY"
-trap - EXIT
-```
-
 ### Host session notes (discovery)
 
 - **Cursor:** Skills usually reload when files on disk change; if the skill does not appear in the skill list, start a **new chat/session** and try again.
@@ -168,14 +81,18 @@ trap - EXIT
 
 ---
 
-## Manual install (fallback)
+## Manual install
 
-Use this only if the Skills CLI cannot run. Copy from the repo at the commit or tag the user wants (default: resolve `main` to a full SHA — see **Record the source**).
+Use this path directly when a package runner is restricted or to recover from a failed CLI install. It uses Git and standard file operations. For Claude Code, run from the target project root with `DEST` as shown. For Cursor use `.cursor/skills/search-first-bad-commit`; for Codex use `.agents/skills/search-first-bad-commit`. For an explicitly requested user-wide Claude Code install, use `$HOME/.claude/skills/search-first-bad-commit` instead.
+
+If shell access is unavailable, use the environment's approved repository and file tools to copy the whole skill directory from the resolved commit, verify the files in the destination, and record that commit as described below. If the permitted tools cannot copy the whole directory at a known commit, report the missing capability.
+
+**1. Stage the complete skill from a resolved commit.** The example fetches `main`. For a requested tag, set `SOURCE_REF` to `refs/tags/<tag>`, or set it to the requested full commit SHA.
 
 ```bash
-# From the project root; adjust DEST for the host’s skills directory.
-PINNED_COMMIT="full40charsha..."              # resolve main or the user’s tag to a SHA before staging
-DEST=".cursor/skills/search-first-bad-commit" # example; use the path your host documents
+# Run in Bash from the target project root.
+SOURCE_REF="refs/heads/main"
+DEST="$(pwd -P)/.claude/skills/search-first-bad-commit"
 
 REFS=(
   SKILL.md
@@ -192,27 +109,42 @@ REFS=(
 mkdir -p "$(dirname "$DEST")" || { echo "Could not create skill parent directory"; exit 1; }
 STAGED="$(mktemp -d "$(dirname "$DEST")/.search-first-bad-commit-stage.XXXXXX")" || { echo "Could not create staging directory"; exit 1; }
 # Do not register an EXIT trap here — the shell may end before the user approves overwriting DEST.
-TMP_REPO="$(mktemp -d)"
-git init "$TMP_REPO" >/dev/null
-git -C "$TMP_REPO" remote add origin "https://github.com/kot331107/ariadne-skills.git"
-git -C "$TMP_REPO" fetch --depth 1 origin "$PINNED_COMMIT" || { rm -rf "$STAGED" "$TMP_REPO"; echo "Could not fetch $PINNED_COMMIT"; exit 1; }
-if ! git -C "$TMP_REPO" archive "$PINNED_COMMIT" skills/search-first-bad-commit | tar -x -C "$STAGED" --strip-components=2; then
+TMP_REPO="$(mktemp -d)" || { rm -rf "$STAGED"; exit 1; }
+if ! git init "$TMP_REPO" >/dev/null ||
+   ! git -C "$TMP_REPO" fetch --depth 1 "https://github.com/kot331107/ariadne-skills.git" "$SOURCE_REF" ||
+   ! PINNED_COMMIT="$(git -C "$TMP_REPO" rev-parse --verify 'FETCH_HEAD^{commit}')"; then
+  rm -rf "$STAGED" "$TMP_REPO"
+  echo "Could not resolve and fetch $SOURCE_REF"
+  exit 1
+fi
+if ! git -C "$TMP_REPO" archive -o "$TMP_REPO/skill.tar" "$PINNED_COMMIT" skills/search-first-bad-commit ||
+   ! tar -xf "$TMP_REPO/skill.tar" -C "$STAGED" --strip-components=2; then
   rm -rf "$STAGED" "$TMP_REPO"
   echo "Staging from pinned tree failed; existing install untouched"
   exit 1
 fi
 rm -rf "$TMP_REPO"
 for f in "${REFS[@]}"; do
-  test -f "$STAGED/$f" || { echo "Missing in staged source: $f"; exit 1; }
+  test -f "$STAGED/$f" || { rm -rf "$STAGED"; echo "Missing in staged source: $f"; exit 1; }
 done
-# If you must reuse an existing clone directory instead of the clone above, diff the full STAGED tree
-# against `git -C that-clone archive $PINNED_COMMIT skills/search-first-bad-commit` before approving install.
-echo "Staged and verified at: $STAGED (tree at $PINNED_COMMIT)"
+printf 'STAGED=%q\nDEST=%q\nPINNED_COMMIT=%s\n' "$STAGED" "$DEST" "$PINNED_COMMIT"
 ```
 
 **2. If `DEST` already exists** (including a **dangling symlink** at that path), compare the full tree at `DEST` to the recorded revision (**Updating §2**) and **ask before overwriting**. Do not run the replacement block below until the user approves (skip the comparison only when `DEST` is absent and not a symlink).
 
-**3. After approval (or when `DEST` is absent)**, replace `DEST` only from the verified staging tree. Reuse the same `DEST` and `STAGED` values from step 1 (same shell session, or **re-run the stage-and-verify block** with the same pinned source if this is a new shell). Keep the previous tree as a sibling backup until the move into place succeeds.
+**3. Install from the verified staging tree.** Reuse `DEST`, `STAGED`, and `PINNED_COMMIT` from step 1. If shell variables do not persist between tool calls, set them from the printed values. For a fresh install, run:
+
+```bash
+if [ -e "$DEST" ] || [ -L "$DEST" ]; then
+  echo "Destination already exists. Follow the overwrite check in step 2."
+  exit 1
+fi
+mv "$STAGED" "$DEST" || exit 1
+```
+
+Verify `SKILL.md` and the seven reference files listed in step 1 directly in `DEST`, write the source record below, and report the absolute destination and commit. In Claude Code, check for `/search-first-bad-commit` in the `/` menu. Start a new session in the target project if it does not appear.
+
+For an approved replacement, use the following block to keep the previous tree as a sibling backup until the move succeeds.
 
 ```bash
 NEW_DEST="$(mktemp -d "$(dirname "$DEST")/.search-first-bad-commit-new.XXXXXX")"
@@ -278,7 +210,7 @@ Use this section when the user asks to **update** `search-first-bad-commit` (inc
 
 ### 1. Locate the installed copy
 
-- **Skills CLI install:** read **`skills-lock.json`** (project) or **`.skill-lock.json`** (user-wide). List paths with **`npx --yes skills@latest list --project`** (project) or **`npx --yes skills@latest list --global`** (user-wide). Read **`commit`** from the lock entry for `search-first-bad-commit` (`skillPath` is the upstream path; **`ref`** is branch/tag). When **`commit`** is absent, use **`resolvedCommit`** from **`.search-first-bad-commit-install.json`** with **`"installer": "skills-cli"`** (written at install — **Verify after install** step 4). Note **`computedHash`** (project) or **`skillFolderHash`** (user-wide) for verification. Do **not** treat a freshly resolved moving **`ref`** as the installed revision; verify the on-disk tree against the recorded **`resolvedCommit`** or hash field before comparing or replacing.
+- **Skills CLI install:** read **`skills-lock.json`** (project) or **`.skill-lock.json`** (user-wide). List paths with **`npx --yes skills@latest list`** (project) or **`npx --yes skills@latest list --global`** (user-wide). Read **`commit`** from the lock entry for `search-first-bad-commit` (`skillPath` is the upstream path; **`ref`** is branch/tag). When **`commit`** is absent, use **`resolvedCommit`** from **`.search-first-bad-commit-install.json`** with **`"installer": "skills-cli"`** (written at install — **Verify after install** step 4). Note **`computedHash`** (project) or **`skillFolderHash`** (user-wide) for verification. Do **not** treat a freshly resolved moving **`ref`** as the installed revision; verify the on-disk tree against the recorded **`resolvedCommit`** or hash field before comparing or replacing.
 - **Manual install:** read **`.search-first-bad-commit-install.json`** (see **Record the source**) for **destination**, **scope**, **source**, and **`resolvedCommit`**.
 
 **Resolve conflicting records before choosing an updater.** Match metadata to the **actual installed path and scope** (`--project` vs `--global`). If both a CLI lock entry and **`.search-first-bad-commit-install.json`** exist, prefer the record whose **`destination`** matches the copy you will update; when updating manually, use the record with **`"installer": "manual"`**. If the CLI lock lists the skill but **no directory exists at the paths `update` would refresh**, treat that lock row as **stale** — do not run **`skills update`** using its **`commit`** until the user repairs or removes the lock entry; restore via manual install at the real **`destination`** if needed. Do not compare or replace using a **`commit`** (or hash) from a record that does not describe the on-disk copy.
@@ -289,7 +221,7 @@ If there is no CLI lock entry and no manual record, search the project for `sear
 
 Before overwriting, compare the **entire installed skill directory** at **every path the update will replace** to the **tree at the recorded installed commit** (lock **`commit`** or manual **`resolvedCommit`**), not to `main`. Skills CLI copy-mode installs may place the skill in more than one agent directory; **`list` shows one path per skill and scope**, but **`update` refreshes each existing copy**. Discover every on-disk copy the updater will touch and run the comparison below for **each distinct directory** before approving an update:
 
-- **`--project`:** under project skill roots (`.agents/skills/`, `.cursor/skills/`, `.claude/skills/`, `.codex/skills/`, etc.) and paths implied by **`skills-lock.json`** / **`list --project`**.
+- **`--project`:** under project skill roots (`.agents/skills/`, `.cursor/skills/`, `.claude/skills/`, `.codex/skills/`, etc.) and paths implied by **`skills-lock.json`** / **`list`**.
 - **`--global`:** under **user-wide** agent skill roots the CLI uses when refreshing global installs (for example `~/.agents/skills/`, `~/.cursor/skills/`, `~/.claude/skills/`, `~/.codex/skills/` when present), not only the single path shown by **`list --global`**. Copy-mode global installs can leave the skill in multiple host directories; **`skills update --global` refreshes each copy that already exists**.
 
 Establish **`INSTALLED_COMMIT`** from lock **`commit`** or manual **`resolvedCommit`**. Read **`LOCK_HASH`** from the lock entry — **`computedHash`** in **`skills-lock.json`** (project) or **`skillFolderHash`** in **`.skill-lock.json`** (user-wide) — or from manual **`contentHash`**.
@@ -404,7 +336,7 @@ Remind the user that a **new session** may be needed for the host to pick up cha
 
 If the skill was installed from a **release tag** (CLI lock **`ref`** is something like `v0.1.0`, not a moving branch), **`skills update` reuses that recorded tag** — it does not automatically jump to a newer GitHub release. When the user wants a **newer release tag** (see [GitHub Releases](https://github.com/kot331107/ariadne-skills/releases)):
 
-1. Complete **§2 Check for local edits** against the **currently installed commit** (from lock **`commit`** or manual **`resolvedCommit`**). Record **every on-disk copy** the reinstall will refresh: agent host paths (`.cursor/skills/` → `cursor`, `.claude/skills/` → `claude`, `.codex/skills/` → `codex`) and, separately, whether **`.agents/skills/`** holds a shared canonical tree. For **copy vs symlink mode**, classify only **agent host destinations** from step 1 — a physical **`.agents/skills/search-first-bad-commit`** directory that backs symlinks under `.cursor/skills/` (etc.) is not an agent copy; do not treat it as “physical copy mode” for CLI flags.
+1. Complete **§2 Check for local edits** against the **currently installed commit** (from lock **`commit`** or manual **`resolvedCommit`**). Record **every on-disk copy** the reinstall will refresh: agent host paths (`.cursor/skills/` → `cursor`, `.claude/skills/` → `claude-code`, `.codex/skills/` → `codex`) and, separately, whether **`.agents/skills/`** holds a shared canonical tree. For **copy vs symlink mode**, classify only **agent host destinations** from step 1 — a physical **`.agents/skills/search-first-bad-commit`** directory that backs symlinks under `.cursor/skills/` (etc.) is not an agent copy; do not treat it as “physical copy mode” for CLI flags.
 2. After the user approves any overwrites (or when every copy is clean), **reinstall from the chosen newer tag** with the **same scope** and **same copy/symlink mode per agent host** as the preflight — do not rely on interactive agent selection. Split preflight targets into **symlink-mode** hosts (agent path is a symlink) and **copy-mode** hosts (agent path is a real directory); run **one `skills add` per group** so a mixed project keeps Cursor on symlinks and Claude Code (or others) on standalone copies. Pass one `--agent <slug>` per host in that group. Add **`--copy`** only for a group whose agent host paths are all real directories (omit **`--copy`** for symlink hosts, even if **`.agents/skills/`** is a physical directory). Repeat **Verify after install** for **each** updated path. When **`list`** shows the skill only under **`.agents/skills/search-first-bad-commit`** and there is **no** agent host path (`.cursor/skills/`, `.claude/skills/`, `.codex/skills/`, etc.) to classify, the symlink/copy groups are empty — run **one** reinstall for the canonical layout (no **`--copy`**, no per-host **`--agent`** split derived from **`.agents/skills/`**):
 
 ```bash
@@ -414,17 +346,17 @@ If the skill was installed from a **release tag** (CLI lock **`ref`** is somethi
 
 # Mixed symlink + copy: run separate commands (example: Cursor symlink, Claude Code copy).
 npx --yes skills@latest add kot331107/ariadne-skills/skills/search-first-bad-commit#NEW_TAG --project --agent cursor
-npx --yes skills@latest add kot331107/ariadne-skills/skills/search-first-bad-commit#NEW_TAG --project --agent claude --copy
+npx --yes skills@latest add kot331107/ariadne-skills/skills/search-first-bad-commit#NEW_TAG --project --agent claude-code --copy
 
 # All symlink-mode agent hosts only (omit --copy):
 # npx --yes skills@latest add kot331107/ariadne-skills/skills/search-first-bad-commit#NEW_TAG --project --agent cursor --agent codex
 
 # All copy-mode agent hosts only:
-# npx --yes skills@latest add kot331107/ariadne-skills/skills/search-first-bad-commit#NEW_TAG --project --agent claude --agent codex --copy
+# npx --yes skills@latest add kot331107/ariadne-skills/skills/search-first-bad-commit#NEW_TAG --project --agent claude-code --agent codex --copy
 
 # User-wide — only if the skill was installed with --global; same split per group
 # npx --yes skills@latest add ...#NEW_TAG --global --agent cursor
-# npx --yes skills@latest add ...#NEW_TAG --global --agent claude --copy
+# npx --yes skills@latest add ...#NEW_TAG --global --agent claude-code --copy
 ```
 
 For a **manual** tag-pinned install, fetch and stage the tree at **`NEW_TAG`** (resolved to a SHA), run the manual install steps **for each `DEST` from preflight**, then refresh **`.search-first-bad-commit-install.json`** with the new **`resolvedCommit`** (keep **`scope`** and **`destination`** unless the user asked to move the install).

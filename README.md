@@ -9,7 +9,7 @@ These are skills I use day to day and like to share with the community. More wil
 Paste this into your coding agent (Cursor, Claude Code, Codex, or another host that supports the [Skills CLI](https://skills.sh)):
 
 ```text
-Install search-first-bad-commit by following https://raw.githubusercontent.com/kot331107/ariadne-skills/main/INSTALL.md
+Install search-first-bad-commit for this project by following https://raw.githubusercontent.com/kot331107/ariadne-skills/main/INSTALL.md. If the Skills CLI is unavailable or blocked, use the Manual install section if policy permits it.
 ```
 
 ## Update from your agent
