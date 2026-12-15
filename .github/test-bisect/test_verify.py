@@ -306,10 +306,10 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="pass",
             expo_rn="fail",
         )
-        self.assertIn("Expo Development Build", matrix)
-        self.assertIn("Android native", matrix)
-        self.assertIn("🟢", matrix)
-        self.assertIn("🔴", matrix)
+        self.assertEqual(
+            matrix,
+            "Android native 🟢 · Expo Development Build 🔴",
+        )
         self.assertNotIn("Expo Go", matrix)
         self.assertNotIn("argent", matrix.lower())
 
@@ -318,8 +318,10 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="skipped",
             expo_rn="pass",
         )
-        self.assertIn("⚪", matrix)
-        self.assertIn("🟢", matrix)
+        self.assertEqual(
+            matrix,
+            "Android native ⚪ · Expo Development Build 🟢",
+        )
 
     def test_pending_uses_yellow_circle(self) -> None:
         matrix = publish_status.build_status_matrix(
@@ -327,11 +329,14 @@ class PublishStatusMatrixTests(unittest.TestCase):
             expo_rn="pending",
         )
         self.assertIn("🟡", matrix)
+        self.assertIn("Android native", matrix)
         svg = publish_status.build_status_svg(
             android_native="pending",
             expo_rn="pending",
         )
         self.assertIn("#bf8700", svg)
+        self.assertIn("Android native", svg)
+        self.assertIn("Expo Development Build", svg)
 
     def test_svg_uses_fills_not_diagnostics(self) -> None:
         svg = publish_status.build_status_svg(
@@ -342,6 +347,8 @@ class PublishStatusMatrixTests(unittest.TestCase):
         self.assertIn("#2da44e", svg)
         self.assertIn("#cf222e", svg)
         self.assertIn("https://example.test/run/1", svg)
+        self.assertIn(">Android native</text>", svg)
+        self.assertLess(svg.index("Android native"), svg.index("#2da44e"))
         self.assertNotIn("argent", svg.lower())
 
     def test_final_results_replace_pending_badge(self) -> None:
