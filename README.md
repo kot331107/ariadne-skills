@@ -4,6 +4,24 @@
 
 These are skills I use day to day and like to share with the community. More will show up here from time to time.
 
+## Install from your agent
+
+Paste this into your coding agent (Cursor, Claude Code, Codex, or another host that supports the [Skills CLI](https://skills.sh)):
+
+```text
+Install search-first-bad-commit by following https://raw.githubusercontent.com/kot331107/ariadne-skills/main/INSTALL.md
+```
+
+## Update from your agent
+
+```text
+Update search-first-bad-commit using the Updating section of https://raw.githubusercontent.com/kot331107/ariadne-skills/main/INSTALL.md
+```
+
+## Releases
+
+Published versions are on **[GitHub Releases](https://github.com/kot331107/ariadne-skills/releases)**. Watch the repository (Watch → Custom → Releases) to get notified when a new version ships. Release **v0.1.0** notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md).
+
 ## Skills
 
 | Skill | What it does |
