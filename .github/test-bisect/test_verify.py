@@ -300,7 +300,7 @@ class DevBuildLaunchTests(unittest.TestCase):
 class PublishStatusMatrixTests(unittest.TestCase):
     def test_matrix_covers_both_fixtures_with_circles(self) -> None:
         labels = [label for _, label in publish_status.PLATFORM_COLUMNS]
-        self.assertIn("Expo Development Build", labels)
+        self.assertIn("Expo/RN", labels)
         self.assertIn("Android native", labels)
         matrix = publish_status.build_status_matrix(
             android_native="pass",
@@ -308,7 +308,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
         )
         self.assertEqual(
             matrix,
-            "Android native 🟢 · Expo Development Build 🔴",
+            "Android native 🟢 · Expo/RN 🔴",
         )
         self.assertNotIn("Expo Go", matrix)
         self.assertNotIn("argent", matrix.lower())
@@ -320,7 +320,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
         )
         self.assertEqual(
             matrix,
-            "Android native ⚪ · Expo Development Build 🟢",
+            "Android native ⚪ · Expo/RN 🟢",
         )
 
     def test_pending_uses_yellow_circle(self) -> None:
@@ -336,7 +336,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
         )
         self.assertIn("#bf8700", svg)
         self.assertIn("Android native", svg)
-        self.assertIn("Expo Development Build", svg)
+        self.assertIn("Expo/RN", svg)
 
     def test_svg_uses_fills_not_diagnostics(self) -> None:
         svg = publish_status.build_status_svg(

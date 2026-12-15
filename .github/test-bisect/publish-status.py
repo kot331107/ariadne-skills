@@ -20,7 +20,7 @@ STATUS_BRANCH = "test-bisect-status"
 # Matrix columns (left → right).
 PLATFORM_COLUMNS = (
     ("android_native", "Android native"),
-    ("expo_rn", "Expo Development Build"),
+    ("expo_rn", "Expo/RN"),
 )
 
 STATUS_CIRCLE = {
@@ -133,7 +133,7 @@ def load_expo_rn_status() -> tuple[str, dict]:
         verify_outcome_env="VERIFY_OUTCOME_EXPO_RN",
         bisect_result_env="BISECT_RESULT_EXPO_RN",
         result_override_env="RESULT_EXPO_RN",
-        setup_label="Expo Development Build",
+        setup_label="Expo/RN",
     )
 
 
@@ -154,7 +154,7 @@ def build_status_matrix(
     android_native: str,
     expo_rn: str,
 ) -> str:
-    """One-line status: ``Android native 🟢 · Expo Development Build 🔴``."""
+    """One-line status: ``Android native 🟢 · Expo/RN 🔴``."""
     statuses = {
         "android_native": android_native,
         "expo_rn": expo_rn,
