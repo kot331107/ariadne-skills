@@ -251,6 +251,51 @@ class DevBuildLaunchTests(unittest.TestCase):
         self.assertIn(verify.EXPO_GO_PACKAGE, detail)
         self.assertIn(verify.APP_PACKAGE, detail)
 
+    def test_argent_only_fails_without_expected_sha(self) -> None:
+        """Bisect gate: Argent evidence only — no expected-SHA secret required."""
+        tree = "\n".join(
+            [
+                'Button "Depth increment" [clickable] @(0.5,0.825)',
+                'StaticText "Depth value" value="0" @(0.5,0.812)',
+            ]
+        )
+        events = [
+            _mcp_event(
+                "0",
+                "launch-app",
+                {"udid": "emulator-5554", "bundleId": verify.APP_PACKAGE},
+            ),
+            _mcp_event("1", "describe", {"udid": "emulator-5554"}, result_text=tree),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            trace = root / "trace.jsonl"
+            culprit = root / "culprit.txt"
+            summary = root / "summary.md"
+            platform_json = root / "platform.json"
+            trace.write_text(
+                "\n".join(json.dumps(event) for event in events) + "\n",
+                encoding="utf-8",
+            )
+            culprit.write_text("a" * 40 + "\n", encoding="utf-8")
+            os.environ["TEST_BISECT_TRACE"] = str(trace)
+            os.environ["TEST_BISECT_CULPRIT_FILE"] = str(culprit)
+            os.environ["TEST_BISECT_ARGENT_ONLY"] = "1"
+            os.environ["GITHUB_STEP_SUMMARY"] = str(summary)
+            os.environ["TEST_BISECT_PLATFORM_JSON"] = str(platform_json)
+            os.environ.pop("TEST_BISECT_EXPECTED_SHA", None)
+            try:
+                self.assertEqual(verify.main(), 1)
+            finally:
+                os.environ.pop("TEST_BISECT_TRACE", None)
+                os.environ.pop("TEST_BISECT_CULPRIT_FILE", None)
+                os.environ.pop("TEST_BISECT_ARGENT_ONLY", None)
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                os.environ.pop("TEST_BISECT_PLATFORM_JSON", None)
+            payload = json.loads(platform_json.read_text(encoding="utf-8"))
+            self.assertFalse(payload["argent_ok"])
+            self.assertFalse(payload["sha_ok"])
+
 
 class PublishStatusMatrixTests(unittest.TestCase):
     def test_matrix_covers_both_fixtures_with_circles(self) -> None:
@@ -276,6 +321,18 @@ class PublishStatusMatrixTests(unittest.TestCase):
         self.assertIn("⚪", matrix)
         self.assertIn("🟢", matrix)
 
+    def test_pending_uses_yellow_circle(self) -> None:
+        matrix = publish_status.build_status_matrix(
+            android_native="pending",
+            expo_rn="pending",
+        )
+        self.assertIn("🟡", matrix)
+        svg = publish_status.build_status_svg(
+            android_native="pending",
+            expo_rn="pending",
+        )
+        self.assertIn("#bf8700", svg)
+
     def test_svg_uses_fills_not_diagnostics(self) -> None:
         svg = publish_status.build_status_svg(
             android_native="pass",
@@ -286,6 +343,64 @@ class PublishStatusMatrixTests(unittest.TestCase):
         self.assertIn("#cf222e", svg)
         self.assertIn("https://example.test/run/1", svg)
         self.assertNotIn("argent", svg.lower())
+
+    def test_final_results_replace_pending_badge(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        decision, reason = publish_status.should_publish(
+            tested_sha=sha,
+            run_id=10,
+            run_attempt=1,
+            published={
+                "head_sha": sha,
+                "run_id": 10,
+                "run_attempt": 1,
+                "phase": "pending",
+            },
+            branch_state="present",
+            repo=repo,
+            phase="",
+        )
+        self.assertEqual(decision, "publish", reason)
+        self.assertIn("pending", reason)
+
+    def test_pending_does_not_overwrite_final_same_run(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        decision, reason = publish_status.should_publish(
+            tested_sha=sha,
+            run_id=10,
+            run_attempt=1,
+            published={
+                "head_sha": sha,
+                "run_id": 10,
+                "run_attempt": 1,
+                "statuses": {"android_native": "pass", "expo_rn": "pass"},
+            },
+            branch_state="present",
+            repo=repo,
+            phase="pending",
+        )
+        self.assertEqual(decision, "skip", reason)
+        self.assertIn("final results", reason)
+
+    def test_newer_run_pending_may_overwrite_final(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        decision, reason = publish_status.should_publish(
+            tested_sha=sha,
+            run_id=11,
+            run_attempt=1,
+            published={
+                "head_sha": sha,
+                "run_id": 10,
+                "run_attempt": 1,
+            },
+            branch_state="present",
+            repo=repo,
+            phase="pending",
+        )
+        self.assertEqual(decision, "publish", reason)
 
     def test_should_publish_rejects_older_ancestor(self) -> None:
         repo = Path(__file__).resolve().parents[2]
