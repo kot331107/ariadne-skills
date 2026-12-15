@@ -154,19 +154,16 @@ def build_status_matrix(
     android_native: str,
     expo_rn: str,
 ) -> str:
-    """Compact app × status markdown table with circles only (no diagnostics)."""
+    """One-line status: ``Android native 🟢 · Expo Development Build 🔴``."""
     statuses = {
         "android_native": android_native,
         "expo_rn": expo_rn,
     }
-    headers = [label for _, label in PLATFORM_COLUMNS]
-    circles = [status_circle(statuses[app_id]) for app_id, _ in PLATFORM_COLUMNS]
-    lines = [
-        "| " + " | ".join(headers) + " |",
-        "| " + " | ".join(":---:" for _ in headers) + " |",
-        "| " + " | ".join(circles) + " |",
+    parts = [
+        f"{label} {status_circle(statuses[app_id])}"
+        for app_id, label in PLATFORM_COLUMNS
     ]
-    return "\n".join(lines)
+    return " · ".join(parts)
 
 
 def build_status_svg(
@@ -175,14 +172,35 @@ def build_status_svg(
     expo_rn: str,
     run_url: str = "",
 ) -> str:
-    """Compact SVG matrix with colored circles (embeddable from the status branch)."""
+    """Inline SVG: ``Platform ● Platform ●`` for the skill-table status row."""
     statuses = {
         "android_native": android_native,
         "expo_rn": expo_rn,
     }
-    col_w = 220
-    width = col_w * len(PLATFORM_COLUMNS)
-    height = 64
+    font = (
+        "-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif"
+    )
+    # Approximate label widths at 12px (good enough for a fixed badge).
+    char_w = 6.6
+    pad_x = 6
+    label_gap = 6  # space between label and circle
+    group_gap = 14  # space between platform groups
+    radius = 6
+    height = 22
+    baseline = 15
+    cy = 11
+
+    cursor = pad_x
+    segments: list[tuple[str, str, float, float]] = []
+    for app_id, label in PLATFORM_COLUMNS:
+        fill = SVG_FILL.get(statuses[app_id], SVG_FILL["skipped"])
+        text_w = max(len(label) * char_w, 1.0)
+        label_x = cursor
+        circle_x = cursor + text_w + label_gap + radius
+        segments.append((label, fill, label_x, circle_x))
+        cursor = circle_x + radius + group_gap
+    width = int(cursor - group_gap + pad_x)
+
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'role="img" aria-label="test-bisect status">',
@@ -190,16 +208,12 @@ def build_status_svg(
     ]
     if run_url:
         parts.append(f'<a href="{_xml_escape(run_url)}">')
-    for index, (app_id, label) in enumerate(PLATFORM_COLUMNS):
-        status = statuses[app_id]
-        fill = SVG_FILL.get(status, SVG_FILL["skipped"])
-        cx = col_w * index + col_w // 2
+    for label, fill, label_x, circle_x in segments:
         parts.append(
-            f'<text x="{cx}" y="20" text-anchor="middle" fill="#57606a" font-size="12" '
-            f'font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">'
-            f"{_xml_escape(label)}</text>"
+            f'<text x="{label_x:.1f}" y="{baseline}" fill="#57606a" font-size="12" '
+            f'font-family="{font}">{_xml_escape(label)}</text>'
         )
-        parts.append(f'<circle cx="{cx}" cy="42" r="8" fill="{fill}"/>')
+        parts.append(f'<circle cx="{circle_x:.1f}" cy="{cy}" r="{radius}" fill="{fill}"/>')
     if run_url:
         parts.append("</a>")
     parts.append("</svg>")
