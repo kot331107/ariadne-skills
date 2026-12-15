@@ -16,4 +16,6 @@ More skills go under `skills/`.
 
 `search-first-bad-commit` is exercised against a matrix of apps. Each cell gets a short fixed commit range with one planted UI regression; CI asks the agent to find that commit (without telling it the answer) and checks the result.
 
-Today that matrix includes Android native and an Expo app, with more apps to be added.
+[![test-bisect status](https://raw.githubusercontent.com/kot331107/ariadne-skills/test-bisect-status/matrix.svg)](https://github.com/kot331107/ariadne-skills/actions/workflows/test-bisect.yml)
+
+🟢 pass · 🔴 fail · ⚪ skipped

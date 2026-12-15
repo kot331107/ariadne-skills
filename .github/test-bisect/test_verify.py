@@ -13,16 +13,16 @@ from pathlib import Path
 import verify
 
 
-def _load_comment_result():
-    path = Path(__file__).with_name("comment-result.py")
-    spec = importlib.util.spec_from_file_location("comment_result", path)
+def _load_publish_status():
+    path = Path(__file__).with_name("publish-status.py")
+    spec = importlib.util.spec_from_file_location("publish_status", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-comment_result = _load_comment_result()
+publish_status = _load_publish_status()
 
 
 # Fixture Activity copy from fixtures/expo-app/src/app/index.tsx (ACTIVITY entries 3–4).
@@ -252,40 +252,146 @@ class DevBuildLaunchTests(unittest.TestCase):
         self.assertIn(verify.APP_PACKAGE, detail)
 
 
-class CommentTitleTests(unittest.TestCase):
-    def test_matrix_title_covers_both_fixtures(self) -> None:
-        labels = [label for _, label in comment_result.PLATFORM_COLUMNS]
+class PublishStatusMatrixTests(unittest.TestCase):
+    def test_matrix_covers_both_fixtures_with_circles(self) -> None:
+        labels = [label for _, label in publish_status.PLATFORM_COLUMNS]
         self.assertIn("Expo Development Build", labels)
         self.assertIn("Android native", labels)
-        body = comment_result.build_body(
+        matrix = publish_status.build_status_matrix(
             android_native="pass",
-            expo_rn="pass",
-            android_detail={},
-            expo_detail={},
+            expo_rn="fail",
         )
-        self.assertIn("Expo Development Build", body)
-        self.assertIn("Android native", body)
-        self.assertNotIn("Expo Go", body)
+        self.assertIn("Expo Development Build", matrix)
+        self.assertIn("Android native", matrix)
+        self.assertIn("🟢", matrix)
+        self.assertIn("🔴", matrix)
+        self.assertNotIn("Expo Go", matrix)
+        self.assertNotIn("argent", matrix.lower())
 
-    def test_per_platform_diagnostics_are_not_collapsed(self) -> None:
-        body = comment_result.build_body(
-            android_native="fail",
+    def test_skipped_uses_hollow_circle(self) -> None:
+        matrix = publish_status.build_status_matrix(
+            android_native="skipped",
             expo_rn="pass",
-            android_detail={
-                "reported": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                "argent_detail": "android argent failed",
-            },
-            expo_detail={
-                "reported": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                "argent_detail": "expo argent ok",
-            },
         )
-        self.assertIn("### Android native", body)
-        self.assertIn("android argent failed", body)
-        self.assertIn("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", body)
-        self.assertIn("### Expo Development Build", body)
-        self.assertIn("expo argent ok", body)
-        self.assertIn("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", body)
+        self.assertIn("⚪", matrix)
+        self.assertIn("🟢", matrix)
+
+    def test_svg_uses_fills_not_diagnostics(self) -> None:
+        svg = publish_status.build_status_svg(
+            android_native="pass",
+            expo_rn="error",
+            run_url="https://example.test/run/1",
+        )
+        self.assertIn("#2da44e", svg)
+        self.assertIn("#cf222e", svg)
+        self.assertIn("https://example.test/run/1", svg)
+        self.assertNotIn("argent", svg.lower())
+
+    def test_should_publish_rejects_older_ancestor(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        older = (
+            publish_status._git("rev-list", "--max-count=2", "HEAD", cwd=repo)
+            .stdout.strip()
+            .splitlines()
+        )
+        if len(older) < 2:
+            self.skipTest("need at least two commits for ancestry test")
+        newer_sha, older_sha = older[0], older[1]
+        decision, reason = publish_status.should_publish(
+            tested_sha=older_sha,
+            run_id=99,
+            run_attempt=1,
+            published={"head_sha": newer_sha, "run_id": 1, "run_attempt": 1},
+            branch_state="present",
+            repo=repo,
+        )
+        self.assertEqual(decision, "skip")
+        self.assertIn("ancestor", reason)
+
+    def test_should_publish_allows_newer_descendant(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        newer = (
+            publish_status._git("rev-list", "--max-count=2", "HEAD", cwd=repo)
+            .stdout.strip()
+            .splitlines()
+        )
+        if len(newer) < 2:
+            self.skipTest("need at least two commits for ancestry test")
+        newer_sha, older_sha = newer[0], newer[1]
+        decision, reason = publish_status.should_publish(
+            tested_sha=newer_sha,
+            run_id=1,
+            run_attempt=1,
+            published={"head_sha": older_sha, "run_id": 99, "run_attempt": 1},
+            branch_state="present",
+            repo=repo,
+        )
+        self.assertEqual(decision, "publish")
+        self.assertIn("descends", reason)
+
+    def test_should_publish_same_commit_requires_newer_run(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        decision, _ = publish_status.should_publish(
+            tested_sha=sha,
+            run_id=5,
+            run_attempt=1,
+            published={"head_sha": sha, "run_id": 6, "run_attempt": 1},
+            branch_state="present",
+            repo=repo,
+        )
+        self.assertEqual(decision, "skip")
+        decision, _ = publish_status.should_publish(
+            tested_sha=sha,
+            run_id=6,
+            run_attempt=2,
+            published={"head_sha": sha, "run_id": 6, "run_attempt": 1},
+            branch_state="present",
+            repo=repo,
+        )
+        self.assertEqual(decision, "publish")
+
+    def test_should_publish_unknown_branch_is_error(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        decision, reason = publish_status.should_publish(
+            tested_sha=sha,
+            run_id=99,
+            run_attempt=1,
+            published=None,
+            branch_state="unknown",
+            repo=repo,
+        )
+        self.assertEqual(decision, "error")
+        self.assertIn("could not confirm", reason)
+
+    def test_should_publish_absent_allows_initial(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        decision, reason = publish_status.should_publish(
+            tested_sha=sha,
+            run_id=1,
+            run_attempt=1,
+            published=None,
+            branch_state="absent",
+            repo=repo,
+        )
+        self.assertEqual(decision, "publish")
+        self.assertIn("confirmed absent", reason)
+
+    def test_should_publish_present_without_meta_is_error(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        decision, reason = publish_status.should_publish(
+            tested_sha=sha,
+            run_id=99,
+            run_attempt=1,
+            published=None,
+            branch_state="present",
+            repo=repo,
+        )
+        self.assertEqual(decision, "error")
+        self.assertIn("meta.json", reason)
 
 
 class AttemptArtifactTests(unittest.TestCase):
@@ -682,32 +788,6 @@ class VerifyPackageEnvTests(unittest.TestCase):
             self.assertEqual(verify.platform_id(), "android_native")
         finally:
             os.environ.pop("TEST_BISECT_PLATFORM", None)
-
-
-class CommentAuthorAllowlistTests(unittest.TestCase):
-    def test_github_actor_is_not_an_allowed_author(self) -> None:
-        os.environ["GITHUB_ACTOR"] = "human-reviewer"
-        os.environ.pop("EXPECTED_COMMENT_AUTHOR", None)
-        authors = comment_result.expected_comment_authors()
-        self.assertEqual(authors, {"github-actions[bot]"})
-        self.assertFalse(
-            comment_result.is_bot_result_comment(
-                {
-                    "user": {"login": "human-reviewer"},
-                    "body": "<!-- test-bisect-result -->\n## test-bisect\n",
-                },
-                authors,
-            )
-        )
-        self.assertTrue(
-            comment_result.is_bot_result_comment(
-                {
-                    "user": {"login": "github-actions[bot]"},
-                    "body": "<!-- test-bisect-result -->\n## test-bisect\n",
-                },
-                authors,
-            )
-        )
 
 
 if __name__ == "__main__":

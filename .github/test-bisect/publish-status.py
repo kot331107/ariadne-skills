@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""Publish the compact test-bisect status matrix to the test-bisect-status branch.
+
+Does not modify main / README. Writes matrix.svg + meta.json for the report job
+to push from the same checkout that supplied meta.json. Skips publishing when
+the tested commit is older than what is already published, when the status
+branch probe fails open, or when the branch exists without readable meta.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+STATUS_BRANCH = "test-bisect-status"
+
+# Matrix columns (left → right).
+PLATFORM_COLUMNS = (
+    ("android_native", "Android native"),
+    ("expo_rn", "Expo Development Build"),
+)
+
+STATUS_CIRCLE = {
+    "pass": "🟢",
+    "fail": "🔴",
+    "error": "🔴",
+    "skipped": "⚪",
+}
+
+SVG_FILL = {
+    "pass": "#2da44e",
+    "fail": "#cf222e",
+    "error": "#cf222e",
+    "skipped": "#d0d7de",
+}
+
+
+def status_circle(status: str) -> str:
+    return STATUS_CIRCLE.get(status, "⚪")
+
+
+def _load_detail(path_env: str) -> dict:
+    result_path = (os.environ.get(path_env) or "").strip()
+    if not result_path:
+        return {}
+    path = Path(result_path)
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return {"error": f"invalid platform JSON: {exc}"}
+    return data if isinstance(data, dict) else {}
+
+
+def load_platform_status(
+    *,
+    path_env: str,
+    paths_outcome_env: str,
+    agent_outcome_env: str,
+    verify_outcome_env: str,
+    bisect_result_env: str,
+    result_override_env: str,
+    setup_label: str,
+) -> tuple[str, dict]:
+    """Return (status, detail) for one matrix column from verify JSON + step outcomes."""
+    detail = _load_detail(path_env)
+    paths_outcome = (os.environ.get(paths_outcome_env) or "").lower()
+    agent_outcome = (os.environ.get(agent_outcome_env) or "").lower()
+    verify_outcome = (os.environ.get(verify_outcome_env) or "").lower()
+    bisect_result = (os.environ.get(bisect_result_env) or "").lower()
+
+    forced = (os.environ.get(result_override_env) or "").strip()
+    if forced == "skipped":
+        return "skipped", detail
+
+    if (
+        not detail
+        and not paths_outcome
+        and not agent_outcome
+        and not verify_outcome
+        and not bisect_result
+        and not forced
+    ):
+        return "skipped", detail
+
+    if paths_outcome in ("", "skipped", "failure", "cancelled"):
+        note = f"setup failed before the {setup_label} run"
+        if bisect_result == "cancelled":
+            note = f"bisect job was cancelled before the {setup_label} run"
+        merged = {**detail, "argent_detail": detail.get("argent_detail") or note}
+        return "error", merged
+
+    if agent_outcome == "failure":
+        return "fail", detail
+
+    if isinstance(detail.get("status"), str) and detail["status"] in {"pass", "fail"}:
+        return detail["status"], detail
+    if verify_outcome == "success":
+        return "pass", detail
+    if verify_outcome == "failure":
+        return "fail", detail
+    if bisect_result == "failure":
+        return "error", detail
+    if verify_outcome in ("", "skipped") and agent_outcome in ("", "skipped"):
+        return "error", detail
+    return "fail", detail
+
+
+def load_expo_rn_status() -> tuple[str, dict]:
+    if (os.environ.get("TEST_BISECT_PLATFORM_JSON") or "").strip() and not (
+        os.environ.get("TEST_BISECT_EXPO_RN_JSON") or ""
+    ).strip():
+        os.environ["TEST_BISECT_EXPO_RN_JSON"] = os.environ["TEST_BISECT_PLATFORM_JSON"]
+    for src, dst in (
+        ("PATHS_OUTCOME", "PATHS_OUTCOME_EXPO_RN"),
+        ("AGENT_OUTCOME", "AGENT_OUTCOME_EXPO_RN"),
+        ("VERIFY_OUTCOME", "VERIFY_OUTCOME_EXPO_RN"),
+        ("BISECT_RESULT", "BISECT_RESULT_EXPO_RN"),
+    ):
+        if (os.environ.get(src) or "").strip() and not (os.environ.get(dst) or "").strip():
+            os.environ[dst] = os.environ[src]
+
+    return load_platform_status(
+        path_env="TEST_BISECT_EXPO_RN_JSON",
+        paths_outcome_env="PATHS_OUTCOME_EXPO_RN",
+        agent_outcome_env="AGENT_OUTCOME_EXPO_RN",
+        verify_outcome_env="VERIFY_OUTCOME_EXPO_RN",
+        bisect_result_env="BISECT_RESULT_EXPO_RN",
+        result_override_env="RESULT_EXPO_RN",
+        setup_label="Expo Development Build",
+    )
+
+
+def load_android_native_status() -> tuple[str, dict]:
+    return load_platform_status(
+        path_env="TEST_BISECT_ANDROID_NATIVE_JSON",
+        paths_outcome_env="PATHS_OUTCOME_ANDROID_NATIVE",
+        agent_outcome_env="AGENT_OUTCOME_ANDROID_NATIVE",
+        verify_outcome_env="VERIFY_OUTCOME_ANDROID_NATIVE",
+        bisect_result_env="BISECT_RESULT_ANDROID_NATIVE",
+        result_override_env="RESULT_ANDROID_NATIVE",
+        setup_label="Android native",
+    )
+
+
+def build_status_matrix(
+    *,
+    android_native: str,
+    expo_rn: str,
+) -> str:
+    """Compact app × status markdown table with circles only (no diagnostics)."""
+    statuses = {
+        "android_native": android_native,
+        "expo_rn": expo_rn,
+    }
+    headers = [label for _, label in PLATFORM_COLUMNS]
+    circles = [status_circle(statuses[app_id]) for app_id, _ in PLATFORM_COLUMNS]
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join(":---:" for _ in headers) + " |",
+        "| " + " | ".join(circles) + " |",
+    ]
+    return "\n".join(lines)
+
+
+def build_status_svg(
+    *,
+    android_native: str,
+    expo_rn: str,
+    run_url: str = "",
+) -> str:
+    """Compact SVG matrix with colored circles (embeddable from the status branch)."""
+    statuses = {
+        "android_native": android_native,
+        "expo_rn": expo_rn,
+    }
+    col_w = 220
+    width = col_w * len(PLATFORM_COLUMNS)
+    height = 64
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'role="img" aria-label="test-bisect status">',
+        "<title>test-bisect status</title>",
+    ]
+    if run_url:
+        parts.append(f'<a href="{_xml_escape(run_url)}">')
+    for index, (app_id, label) in enumerate(PLATFORM_COLUMNS):
+        status = statuses[app_id]
+        fill = SVG_FILL.get(status, SVG_FILL["skipped"])
+        cx = col_w * index + col_w // 2
+        parts.append(
+            f'<text x="{cx}" y="20" text-anchor="middle" fill="#57606a" font-size="12" '
+            f'font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">'
+            f"{_xml_escape(label)}</text>"
+        )
+        parts.append(f'<circle cx="{cx}" cy="42" r="8" fill="{fill}"/>')
+    if run_url:
+        parts.append("</a>")
+    parts.append("</svg>")
+    return "\n".join(parts) + "\n"
+
+
+def _xml_escape(value: str) -> str:
+    return (
+        value.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def _git(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def is_ancestor(*, ancestor: str, descendant: str, repo: Path) -> bool | None:
+    """True if ancestor is an ancestor of descendant. None if git cannot tell."""
+    if not ancestor or not descendant:
+        return None
+    if ancestor == descendant:
+        return True
+    result = _git("merge-base", "--is-ancestor", ancestor, descendant, cwd=repo)
+    if result.returncode == 0:
+        return True
+    if result.returncode == 1:
+        return False
+    print(
+        f"warning: ancestry check failed for {ancestor[:12]}..{descendant[:12]}: "
+        f"{result.stderr.strip() or result.stdout.strip()}",
+        file=sys.stderr,
+    )
+    return None
+
+
+def should_publish(
+    *,
+    tested_sha: str,
+    run_id: int,
+    run_attempt: int,
+    published: dict | None,
+    branch_state: str,
+    repo: Path,
+) -> tuple[str, str]:
+    """Return (decision, reason) where decision is publish | skip | error.
+
+    Prefer newer tested commits over older reruns. Probe/config problems are
+    ``error`` (fail the job). Freshness refusals for older runs are ``skip``
+    (leave the job green).
+
+    branch_state must come from the same remote probe/checkout used to publish:
+    - absent: ls-remote confirmed the status branch does not exist (initial publish OK)
+    - present: checkout exists; meta.json is required
+    - unknown: probe failed; error rather than fail open as a first publish
+    """
+    if not tested_sha:
+        return "error", "tested head SHA is empty"
+
+    state = (branch_state or "").strip().lower()
+    if state == "unknown":
+        return "error", (
+            "could not confirm whether test-bisect-status exists; refusing publish"
+        )
+    if state == "absent":
+        if published:
+            return "error", "branch_state=absent but published meta was provided"
+        return "publish", "status branch confirmed absent; initial publish"
+    if state != "present":
+        return "error", f"invalid STATUS_BRANCH_STATE {branch_state!r}; refusing publish"
+
+    if not published:
+        return "error", (
+            "status branch exists but meta.json is missing/unreadable; refusing publish"
+        )
+
+    pub_sha = str(published.get("head_sha") or "").strip()
+    try:
+        pub_run = int(published.get("run_id") or 0)
+        pub_attempt = int(published.get("run_attempt") or 0)
+    except (TypeError, ValueError):
+        pub_run, pub_attempt = 0, 0
+
+    if tested_sha == pub_sha:
+        if (run_id, run_attempt) >= (pub_run, pub_attempt):
+            return "publish", "same commit; run/attempt is not older"
+        return "skip", (
+            f"same commit {tested_sha[:12]}; published run "
+            f"{pub_run}.{pub_attempt} is newer than {run_id}.{run_attempt}"
+        )
+
+    tested_is_anc = is_ancestor(ancestor=tested_sha, descendant=pub_sha, repo=repo)
+    if tested_is_anc is True:
+        return "skip", (
+            f"tested {tested_sha[:12]} is an ancestor of published {pub_sha[:12]}; "
+            "refusing to overwrite newer results"
+        )
+
+    published_is_anc = is_ancestor(ancestor=pub_sha, descendant=tested_sha, repo=repo)
+    if published_is_anc is True:
+        return "publish", f"tested {tested_sha[:12]} descends from published {pub_sha[:12]}"
+
+    # Diverged or unknown ancestry: fall back to run id ordering.
+    if run_id > pub_run:
+        return "publish", (
+            f"run_id {run_id} is newer than published {pub_run} (ancestry unknown)"
+        )
+    if run_id < pub_run:
+        return "skip", (
+            f"run_id {run_id} is older than published {pub_run} (ancestry unknown)"
+        )
+    if run_attempt >= pub_attempt:
+        return "publish", f"same run_id {run_id}; attempt {run_attempt} is not older"
+    return "skip", f"same run_id {run_id}; published attempt {pub_attempt} is newer"
+
+
+def load_published_meta(path: Path | None) -> dict | None:
+    if path is None or not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        print(f"warning: ignoring invalid published meta {path}: {exc}", file=sys.stderr)
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def write_status_files(
+    out_dir: Path,
+    *,
+    android_native: str,
+    expo_rn: str,
+    run_url: str,
+    head_sha: str,
+    run_id: int,
+    run_attempt: int,
+) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    svg = build_status_svg(
+        android_native=android_native,
+        expo_rn=expo_rn,
+        run_url=run_url,
+    )
+    (out_dir / "matrix.svg").write_text(svg, encoding="utf-8")
+    (out_dir / "matrix.md").write_text(
+        build_status_matrix(android_native=android_native, expo_rn=expo_rn) + "\n",
+        encoding="utf-8",
+    )
+    meta = {
+        "head_sha": head_sha,
+        "run_id": run_id,
+        "run_attempt": run_attempt,
+        "run_url": run_url,
+        "statuses": {
+            "android_native": android_native,
+            "expo_rn": expo_rn,
+        },
+    }
+    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+
+def _write_github_output(**kwargs: str) -> None:
+    out = (os.environ.get("GITHUB_OUTPUT") or "").strip()
+    if not out:
+        return
+    with Path(out).open("a", encoding="utf-8") as handle:
+        for key, value in kwargs.items():
+            handle.write(f"{key}={value}\n")
+
+
+def main() -> int:
+    expo_status, _ = load_expo_rn_status()
+    android_status, _ = load_android_native_status()
+    run_url = (os.environ.get("RUN_URL") or "").strip()
+    head_sha = (os.environ.get("HEAD_SHA") or "").strip()
+    repo = Path(os.environ.get("GITHUB_WORKSPACE") or ".").resolve()
+    out_dir = Path(os.environ.get("STATUS_OUT_DIR") or (repo / "status-out")).resolve()
+    published_meta_path_raw = (os.environ.get("PUBLISHED_META_PATH") or "").strip()
+    published_meta_path = Path(published_meta_path_raw) if published_meta_path_raw else None
+    branch_state = (os.environ.get("STATUS_BRANCH_STATE") or "").strip()
+
+    try:
+        run_id = int((os.environ.get("RUN_ID") or "0").strip() or "0")
+        run_attempt = int((os.environ.get("RUN_ATTEMPT") or "0").strip() or "0")
+    except ValueError:
+        raise SystemExit("RUN_ID and RUN_ATTEMPT must be integers") from None
+
+    published = load_published_meta(published_meta_path)
+    decision, reason = should_publish(
+        tested_sha=head_sha,
+        run_id=run_id,
+        run_attempt=run_attempt,
+        published=published,
+        branch_state=branch_state,
+        repo=repo,
+    )
+    print(reason, file=sys.stderr)
+    _write_github_output(
+        should_publish="true" if decision == "publish" else "false",
+        decision=decision,
+        reason=reason,
+    )
+
+    # Always write outputs so the workflow can inspect them; push is gated separately.
+    write_status_files(
+        out_dir,
+        android_native=android_status,
+        expo_rn=expo_status,
+        run_url=run_url,
+        head_sha=head_sha,
+        run_id=run_id,
+        run_attempt=run_attempt,
+    )
+    print(build_status_matrix(android_native=android_status, expo_rn=expo_status))
+    if decision == "error":
+        print(f"Publish gate error for {STATUS_BRANCH}; failing job.", file=sys.stderr)
+        return 1
+    if decision == "skip":
+        print(f"Skipping publish to {STATUS_BRANCH} (intentional).", file=sys.stderr)
+        return 0
+    print(f"Prepared status files in {out_dir}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

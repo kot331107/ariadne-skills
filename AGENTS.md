@@ -24,7 +24,7 @@ When adding a **new fixture / app** for this skill (or a new platform matrix cel
 
    CI checks out the **bad tip** (with full history). Squash + deleting the feature branch can drop the original SHAs from `main` history while prompts still pin them.
 
-6. **Warm Gradle caches on `main` after tip or dependency changes.** `@test-bisect` runs on `issue_comment` and can only **restore** caches in the default branch scope. Populate them with [warm-test-bisect-gradle-cache](.github/workflows/warm-test-bisect-gradle-cache.yml) (`push` to `main` on fixture lockfile/Gradle paths, or **Actions → workflow_dispatch** on `main`). Do not rely on tag-triggered runs: caches saved under a tag ref are not restored by `@test-bisect`. After moving `fixture/<app>/bad-tip`, dispatch that workflow on `main` before the next bisect if no matching `main` path push already warmed the keys.
+6. **Warm Gradle caches on `main` after tip or dependency changes.** `test-bisect` runs on push to `main` (skill / harness / workflow paths) or via **workflow_dispatch**, with **cache-mode: read**, so it can only **restore** caches in the default branch scope. Populate them with [warm-test-bisect-gradle-cache](.github/workflows/warm-test-bisect-gradle-cache.yml) (`push` to `main` on fixture lockfile/Gradle paths, or **Actions → workflow_dispatch** on `main`). Do not rely on tag-triggered runs: caches saved under a tag ref are not restored by `test-bisect`. After moving `fixture/<app>/bad-tip`, dispatch that workflow on `main` before the next bisect if no matching `main` path push already warmed the keys. Latest per-app circles are published to the `test-bisect-status` branch (`matrix.svg`), not by committing to `main`.
 
 ### Secrets: one per app (preferred)
 

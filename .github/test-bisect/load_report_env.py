@@ -211,7 +211,7 @@ def main() -> int:
     with github_env.open("a", encoding="utf-8") as handle:
         handle.write("\n".join(env_lines) + "\n")
 
-    # Diagnostics are on GITHUB_ENV for the comment step; still fail the job when
+    # Outcomes are on GITHUB_ENV for the status publisher; still fail the job when
     # selection could not trust artifacts (e.g. marker/report download failure).
     if had_selection_error or not markers_download_ok or not reports_download_ok:
         return 1
