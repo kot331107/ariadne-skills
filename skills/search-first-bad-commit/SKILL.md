@@ -225,7 +225,7 @@ Replay `runs_per_commit` times: `e2e-execute` with `name: bisect-repro`, `projec
 
 If the replay fails:
 - **On a screen the flow doesn't expect** (a cast/device-picker sheet, a permission or rating prompt) → not a verdict. Dismiss it, add it to `known_popups` and a `when:` guard to the flow (see `references/repro-flow.md`), and rerun.
-- **At the home-screen wait** → the app didn't load. Screenshot it. A crash or blank screen counts as a crash: retry. Under `keep`, retry once with wiped data first: older code can crash on data a newer commit wrote. After ~3 crashes → **SKIP**.
+- **At the home-screen wait** → the app didn't load. Screenshot it. For Expo / React Native, follow the build file's *Screens to clear* / *Traps* first (launcher, bundling, Metro recovery). A confirmed Metro/device outage after recovery → stop, no verdict. A repeatable bundle/load failure at this commit after recovery → **SKIP** (same as "app wouldn't load"). A crash or blank screen counts as a crash: retry. Under `keep`, retry once with wiped data first: older code can crash on data a newer commit wrote. After ~3 crashes → **SKIP**.
 - **At a precondition check** → the flow didn't reach the state the bug needs. **Never BAD**: retry once, then treat it like the next case.
 - **Later in the flow** → the UI differs at this commit and the flow can't drive it. Do the criteria steps by hand (`describe`, `gesture-tap`, `run-sequence`, plus the build and device files' *Extra inspection tools*; fresh coordinates every time) and mark the result **manual**.
 

@@ -3,6 +3,10 @@ name: test-bisect
 on:
   issue_comment:
     types: [created]
+  pull_request:
+    paths:
+      - "skills/search-first-bad-commit/**"
+      - ".github/workflows/test-bisect.yml"
 
 # Do not set a workflow-level cancel group. Ordinary PR comments must not cancel
 # an active bisect. The cancel group lives on the gated `bisect` job only.
@@ -10,8 +14,11 @@ on:
 jobs:
   acknowledge:
     if: >
-      github.event.issue.pull_request &&
-      contains(github.event.comment.body, '@test-bisect')
+      (github.event_name == 'issue_comment' &&
+       github.event.issue.pull_request &&
+       contains(github.event.comment.body, '@test-bisect')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     # PR metadata + start reply. Soft-fail the reply so a 403 cannot block bisect.
     permissions:
@@ -20,8 +27,10 @@ jobs:
       pull-requests: write
     outputs:
       head_sha: ${{ steps.pr.outputs.sha }}
+      pr_number: ${{ steps.pr.outputs.pr_number }}
     steps:
       - name: Require repository write access
+        if: github.event_name == 'issue_comment'
         uses: actions/github-script@v8
         with:
           script: |
@@ -43,14 +52,27 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          COMMENT_PR_NUMBER: ${{ github.event.issue.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          PR_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${{ github.event.issue.number }}")
-          HEAD_SHA=$(printf '%s' "$PR_JSON" | jq -r .head.sha)
-          HEAD_REPO=$(printf '%s' "$PR_JSON" | jq -r .head.repo.full_name)
+          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            HEAD_SHA="${PR_HEAD_SHA}"
+            HEAD_REPO="${PR_HEAD_REPO}"
+            PR_NUM="${PR_NUMBER}"
+          else
+            PR_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${COMMENT_PR_NUMBER}")
+            HEAD_SHA=$(printf '%s' "$PR_JSON" | jq -r .head.sha)
+            HEAD_REPO=$(printf '%s' "$PR_JSON" | jq -r .head.repo.full_name)
+            PR_NUM="${COMMENT_PR_NUMBER}"
+          fi
           echo "sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
           echo "head_repo=${HEAD_REPO}" >> "$GITHUB_OUTPUT"
-          echo "PR head ${HEAD_SHA} from ${HEAD_REPO}"
+          echo "pr_number=${PR_NUM}" >> "$GITHUB_OUTPUT"
+          echo "PR #${PR_NUM} head ${HEAD_SHA} from ${HEAD_REPO}"
 
       - name: Reject fork PRs
         if: steps.pr.outputs.head_repo != github.repository
@@ -61,16 +83,18 @@ jobs:
       - name: Reply with workflow run link
         continue-on-error: true
         uses: actions/github-script@v8
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.pr_number }}
         with:
           script: |
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            // Same PR conversation as the @test-bisect comment that triggered this run.
+            const issueNumber = Number(process.env.PR_NUMBER);
             const body = `Test Bisect started. [View workflow run](${runUrl}).`;
             try {
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                issue_number: context.issue.number,
+                issue_number: issueNumber,
                 body,
               });
             } catch (error) {
@@ -118,7 +142,7 @@ jobs:
               fixture/fixtures/android-native-app/**/gradle-wrapper.properties
               fixture/fixtures/android-native-app/gradle.properties
     concurrency:
-      group: test-bisect-${{ github.event.issue.number }}-${{ matrix.app_id }}
+      group: test-bisect-${{ needs.acknowledge.outputs.pr_number }}-${{ matrix.app_id }}
       cancel-in-progress: true
     env:
       # Composer 2.5 standard speed (not Fast). Unspecified --mode is agent mode.
@@ -354,7 +378,7 @@ jobs:
             platform_json_name: test-bisect-android-native.json
             app_package: com.ariadne.androidnative
     concurrency:
-      group: test-bisect-verify-${{ github.event.issue.number }}-${{ matrix.app_id }}
+      group: test-bisect-verify-${{ needs.acknowledge.outputs.pr_number }}-${{ matrix.app_id }}
       cancel-in-progress: true
     steps:
       - name: Checkout CI harness (workflow commit)
@@ -618,7 +642,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           EXPECTED_COMMENT_AUTHOR: github-actions[bot]
-          PR_NUMBER: ${{ github.event.issue.number }}
+          PR_NUMBER: ${{ needs.acknowledge.outputs.pr_number }}
           HEAD_SHA: ${{ needs.acknowledge.outputs.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           # Paths / outcomes are set on GITHUB_ENV by load_report_env.py.

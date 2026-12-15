@@ -45,8 +45,10 @@ Restart Metro with a cache reset, whatever Step B decided.
 - Found: tap it, wait for the dev tools list to expand, then close the menu (device file: *Dismiss a sheet or menu*).
 - If the dev-client launcher (server list) shows instead of the app, tap the `localhost` Metro server.
 - Not found within 30s: proceed. Once per install is enough; it doesn't come back on the flow's launch.
+- **Before the home wait:** if `describe` shows the launcher, `"Bundling"…%`, or the tools/dev menu, Home isn't ready — wait / re-`describe` (cold bundles can take a minute), dismiss tools if needed, then await `home_screen_element`. Don't judge criteria from those screens.
 
 ## Traps
+- **Bundling stuck / never reaches Home:** first treat as infra — check `adb reverse` + Metro on `--localhost`, reconnect from the launcher, then restart Metro with a cache reset and relaunch. Don't burn the session on one Home `await` timeout. After that ladder: if Metro/device is down (port dead, reverse fails, emulator gone) → stop and report the outage (no verdict). If Metro is healthy but this commit still won't finish bundling / reach Home (same redbox or hang after the restart) → **SKIP** that commit and note it; that's a load failure at this SHA, not the UI criteria.
 - **Reused binary crashes with a native-mismatch error** (e.g. TurboModule / native component not found) → rebuild native and retest before marking SKIP.
 - **Package-manager switch in the range** (e.g. yarn→bun): check the switching commit and the docs for a migration/bootstrap step; ask the user once only if neither says. Crossing it wipes `node_modules` (clean install) and restarts Metro. In Finish, remove `node_modules` before reinstalling if the run crossed one.
 
