@@ -1,1 +1,1 @@
-Android native 🟡 · Expo Development Build 🟡
+Android native 🟢 · Expo Development Build 🔴
