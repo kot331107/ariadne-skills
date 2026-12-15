@@ -15,7 +15,7 @@ Install search-first-bad-commit for this project by following https://raw.github
 ## Update from your agent
 
 ```text
-Update search-first-bad-commit using the Updating section of https://raw.githubusercontent.com/kot331107/ariadne-skills/main/INSTALL.md
+Update search-first-bad-commit using https://raw.githubusercontent.com/kot331107/ariadne-skills/main/INSTALL.md. Use Manual updates if the source record says it was installed manually.
 ```
 
 ## Releases

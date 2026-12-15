@@ -130,13 +130,11 @@ done
 printf 'STAGED=%q\nDEST=%q\nPINNED_COMMIT=%s\n' "$STAGED" "$DEST" "$PINNED_COMMIT"
 ```
 
-**2. If `DEST` already exists** (including a **dangling symlink** at that path), compare the full tree at `DEST` to the recorded revision (**Updating §2**) and **ask before overwriting**. Do not run the replacement block below until the user approves (skip the comparison only when `DEST` is absent and not a symlink).
-
-**3. Install from the verified staging tree.** Reuse `DEST`, `STAGED`, and `PINNED_COMMIT` from step 1. If shell variables do not persist between tool calls, set them from the printed values. For a fresh install, run:
+**2. Install from the verified staging tree.** Reuse `DEST`, `STAGED`, and `PINNED_COMMIT` from step 1. If shell variables do not persist between tool calls, set them from the printed values. If the destination already exists, report it. For a requested update, go to [Manual updates](#manual-updates).
 
 ```bash
 if [ -e "$DEST" ] || [ -L "$DEST" ]; then
-  echo "Destination already exists. Follow the overwrite check in step 2."
+  echo "Destination already exists. For a requested update, use Manual updates."
   exit 1
 fi
 mv "$STAGED" "$DEST" || exit 1
@@ -144,44 +142,58 @@ mv "$STAGED" "$DEST" || exit 1
 
 Verify `SKILL.md` and the seven reference files listed in step 1 directly in `DEST`, write the source record below, and report the absolute destination and commit. In Claude Code, check for `/search-first-bad-commit` in the `/` menu. Start a new session in the target project if it does not appear.
 
-For an approved replacement, use the following block to keep the previous tree as a sibling backup until the move succeeds.
+### Manual updates
+
+1. Read `.search-first-bad-commit-install.json` and match its `installer` (`manual`), `source`, `scope`, and `destination` to the copy being updated. Use the recorded absolute `destination` as `DEST`. If the record is missing, conflicts with the installed copy, or lacks a trusted `resolvedCommit`, ask the user to confirm the path, scope, and original commit before replacing the directory. If the baseline still cannot be fetched or compared, stop and report the block.
+2. Run **Manual install** step 1 with `SOURCE_REF` set to the recorded `resolvedCommit`. Keep the resulting `STAGED` as `BASELINE_DIR`. Then use the comparison below. A clean match lets you proceed without further approval. If files differ, show the changed paths and proceed only if the user has authorized discarding them. If the comparison fails, stop and report the error. Remove the temporary baseline once the comparison is complete.
 
 ```bash
-NEW_DEST="$(mktemp -d "$(dirname "$DEST")/.search-first-bad-commit-new.XXXXXX")"
-cp -R "$STAGED/." "$NEW_DEST/" || { rm -rf "$NEW_DEST"; echo "Install failed; existing copy preserved"; exit 1; }
-BACKUP_DIR=""
-BACKUP_TREE=""
-if [ -e "$DEST" ] || [ -L "$DEST" ]; then
-  BACKUP_DIR="$(mktemp -d "$(dirname "$DEST")/.search-first-bad-commit-backup.XXXXXX")"
-  BACKUP_TREE="$BACKUP_DIR/search-first-bad-commit"
-  mv "$DEST" "$BACKUP_TREE" || { rm -rf "$NEW_DEST" "$BACKUP_DIR"; echo "Could not move existing install aside; aborting"; exit 1; }
+# BASELINE_DIR is the verified stage of the recorded installed commit.
+if [ ! -d "$BASELINE_DIR" ] || [ ! -d "$DEST" ]; then
+  echo "Could not compare: baseline or installed directory is missing"
+  exit 2
 fi
-if ! mv "$NEW_DEST" "$DEST"; then
-  RESTORED=0
-  if [ -n "$BACKUP_TREE" ] && { [ -e "$BACKUP_TREE" ] || [ -L "$BACKUP_TREE" ]; }; then
-    if mv "$BACKUP_TREE" "$DEST"; then
-      RESTORED=1
-      [ -n "$BACKUP_DIR" ] && rm -rf "$BACKUP_DIR"
-    fi
-  fi
-  rm -rf "$NEW_DEST"
-  if [ "$RESTORED" -eq 1 ]; then
-    echo "Install failed; previous copy restored"
+links="$(find "$DEST" -type l -print)" || exit 2
+if [ -n "$links" ]; then
+  printf 'Installed symlinks require approval before replacement:\n%s\n' "$links"
+  exit 1
+fi
+diff -rq "$BASELINE_DIR" "$DEST"
+```
+
+`diff` exits with `0` for a clean match, `1` for differences, and a higher status for errors. If the check finds symlinks, inspect those paths and compare any readable targets to the baseline before asking for approval. Stop if the contents cannot be compared.
+
+3. Run **Manual install** step 1 again with the same `DEST` and the desired tag, SHA, or `refs/heads/main` (the default). Reuse the new `STAGED` and `PINNED_COMMIT` below. If files changed after comparison, repeat step 2 before replacing them.
+
+Move the current copy to a sibling backup, then put the staged tree in place.
+
+```bash
+if [ ! -d "$STAGED" ] || [ ! -d "$DEST" ]; then
+  echo "Could not update: staged or installed directory is missing"
+  exit 1
+fi
+BACKUP_DIR="$(mktemp -d "$(dirname "$DEST")/.search-first-bad-commit-backup.XXXXXX")" || exit 1
+BACKUP_TREE="$BACKUP_DIR/search-first-bad-commit"
+if ! mv "$DEST" "$BACKUP_TREE"; then
+  rmdir "$BACKUP_DIR"
+  echo "Could not move the installed directory aside"
+  exit 1
+fi
+if ! mv "$STAGED" "$DEST"; then
+  if [ ! -e "$DEST" ] && [ ! -L "$DEST" ] && mv "$BACKUP_TREE" "$DEST"; then
+    rmdir "$BACKUP_DIR"
+    echo "Update failed; previous copy restored"
   else
-  if [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR" ]; then
-    echo "Install failed; could not restore previous copy — backup left at: $BACKUP_DIR"
-  else
-    echo "Install failed; previous copy could not be restored"
-  fi
+    printf 'Update failed; previous copy is at %s\n' "$BACKUP_TREE"
   fi
   exit 1
 fi
-[ -n "$BACKUP_DIR" ] && rm -rf "$BACKUP_DIR"
-rm -rf "$STAGED"
-# Write or refresh .search-first-bad-commit-install.json only after DEST is in place (Record the source).
+printf 'BACKUP_DIR=%q\n' "$BACKUP_DIR"
 ```
 
-To fetch without a persistent clone, resolve the tag or branch to **`PINNED_COMMIT`**, materialize `skills/search-first-bad-commit` at that SHA into **`STAGED`** (GitHub archive or shallow fetch — same full-tree source as step 1), confirm **`REFS`**, then install. Never copy from a checkout that is only “at” the SHA on disk without matching the **entire** staged directory to that Git tree. Use the same staging procedure for **manual updates** (never delete `DEST` before the staged tree passes verification).
+4. Verify `SKILL.md` and all seven reference files in `DEST`. Write an updated source record to a temporary sibling file and rename it over the old record after verification. Use the new `PINNED_COMMIT`, keep the same scope and destination, and recompute `contentHash` if you retain it. If verification or saving the record fails, restore the previous tree from the backup, or report the backup path if restoration fails. On success, remove the backup and report the absolute installed path and new commit. If Claude Code has already loaded the older skill, start a new session to pick up the update.
+
+If shell access is unavailable, use approved repository and file tools for the same full-directory comparison and replacement. Use an archive at the exact commit or Git staging for each tree. Stop if the available tools cannot verify the full baseline or safely replace the directory.
 
 ### Record the source (manual install and CLI without `commit`)
 
@@ -206,13 +218,11 @@ Set **`scope`** to `project` or `global`, **`destination`** to the absolute inst
 
 ## Updating
 
-Use this section when the user asks to **update** `search-first-bad-commit` (including via the README update prompt).
+When the user asks to update `search-first-bad-commit`, use [Manual updates](#manual-updates) for a matching manual source record. For a Skills CLI install, use the steps below.
 
 ### 1. Locate the installed copy
 
 - **Skills CLI install:** read **`skills-lock.json`** (project) or **`.skill-lock.json`** (user-wide). List paths with **`npx --yes skills@latest list`** (project) or **`npx --yes skills@latest list --global`** (user-wide). Read **`commit`** from the lock entry for `search-first-bad-commit` (`skillPath` is the upstream path; **`ref`** is branch/tag). When **`commit`** is absent, use **`resolvedCommit`** from **`.search-first-bad-commit-install.json`** with **`"installer": "skills-cli"`** (written at install — **Verify after install** step 4). Note **`computedHash`** (project) or **`skillFolderHash`** (user-wide) for verification. Do **not** treat a freshly resolved moving **`ref`** as the installed revision; verify the on-disk tree against the recorded **`resolvedCommit`** or hash field before comparing or replacing.
-- **Manual install:** read **`.search-first-bad-commit-install.json`** (see **Record the source**) for **destination**, **scope**, **source**, and **`resolvedCommit`**.
-
 **Resolve conflicting records before choosing an updater.** Match metadata to the **actual installed path and scope** (`--project` vs `--global`). If both a CLI lock entry and **`.search-first-bad-commit-install.json`** exist, prefer the record whose **`destination`** matches the copy you will update; when updating manually, use the record with **`"installer": "manual"`**. If the CLI lock lists the skill but **no directory exists at the paths `update` would refresh**, treat that lock row as **stale** — do not run **`skills update`** using its **`commit`** until the user repairs or removes the lock entry; restore via manual install at the real **`destination`** if needed. Do not compare or replace using a **`commit`** (or hash) from a record that does not describe the on-disk copy.
 
 If there is no CLI lock entry and no manual record, search the project for `search-first-bad-commit/SKILL.md` under known skill roots (`.agents/skills/`, `.cursor/skills/`, `.claude/skills/`, `.codex/skills/`, etc.) and ask the user to confirm scope, path, and baseline commit before changing files.
@@ -321,8 +331,6 @@ npx --yes skills@latest update search-first-bad-commit --global
 
 If the lock still omits **`commit`** after **`skills update`**, refresh **`resolvedCommit`** in **`.search-first-bad-commit-install.json`** (**Verify after install** step 4).
 
-If the skill was installed manually, re-copy using the **stage-and-verify** procedure in **Manual install**, from the desired tag or commit (resolved to a SHA), but only after the user approves overwrites (step 2). Then **refresh `.search-first-bad-commit-install.json`** (`resolvedCommit`, `destination`, `scope`, `source`).
-
 ### 4. Verify and report
 
 Repeat the **Verify after install** checks (all `references/` files present). Report:
@@ -358,8 +366,6 @@ npx --yes skills@latest add kot331107/ariadne-skills/skills/search-first-bad-com
 # npx --yes skills@latest add ...#NEW_TAG --global --agent cursor
 # npx --yes skills@latest add ...#NEW_TAG --global --agent claude-code --copy
 ```
-
-For a **manual** tag-pinned install, fetch and stage the tree at **`NEW_TAG`** (resolved to a SHA), run the manual install steps **for each `DEST` from preflight**, then refresh **`.search-first-bad-commit-install.json`** with the new **`resolvedCommit`** (keep **`scope`** and **`destination`** unless the user asked to move the install).
 
 ---
 
