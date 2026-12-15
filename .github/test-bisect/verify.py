@@ -688,9 +688,15 @@ def write_platform_result(
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
+def _truthy_env(name: str) -> bool:
+    return (os.environ.get(name) or "").strip().lower() in ("1", "true", "yes")
+
+
 def main() -> int:
     trace_path = Path(os.environ["TEST_BISECT_TRACE"])
     culprit_path = Path(os.environ["TEST_BISECT_CULPRIT_FILE"])
+    # Bisect job: Argent evidence only (no expected-SHA secret on that runner).
+    argent_only = _truthy_env("TEST_BISECT_ARGENT_ONLY")
     expected = (os.environ.get("TEST_BISECT_EXPECTED_SHA") or "").strip().lower()
     summary_path = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
     platform_json = (os.environ.get("TEST_BISECT_PLATFORM_JSON") or "").strip()
@@ -700,7 +706,12 @@ def main() -> int:
     reported, reported_detail = read_reported_sha(culprit_path)
 
     sha_ok = False
-    if not expected:
+    if argent_only:
+        if reported is None:
+            print(reported_detail, file=sys.stderr)
+        else:
+            print(f"reported SHA present: {reported}")
+    elif not expected:
         print("TEST_BISECT_EXPECTED_SHA is not set", file=sys.stderr)
     elif reported is None:
         print(reported_detail, file=sys.stderr)
@@ -712,10 +723,18 @@ def main() -> int:
 
     if not argent_ok:
         print(f"Argent trace check failed: {argent_detail}", file=sys.stderr)
+        if argent_only:
+            print(
+                "Bisect job is red so Re-run failed jobs re-runs the agent "
+                "(not only verify).",
+                file=sys.stderr,
+            )
     else:
         print(f"Argent trace check passed: {argent_detail}")
 
-    overall_ok = argent_ok and sha_ok
+    overall_ok = (
+        (argent_ok and reported is not None) if argent_only else (argent_ok and sha_ok)
+    )
     write_summary(
         summary_path,
         platform=platform,

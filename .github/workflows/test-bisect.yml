@@ -10,6 +10,106 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Publish yellow "pending" circles ASAP so the README badge is not a broken image
+  # while bisect/verify are still running. Final report overwrites with pass/fail.
+  mark_running:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      # queue:max so a waiting final report is not dropped when another pending
+      # publisher joins the group (default queue:single replaces the waiter).
+      group: test-bisect-status-publish-${{ github.ref }}
+      queue: max
+    steps:
+      - name: Checkout history for ancestry checks
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Open status-branch checkout
+        id: status_checkout
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          WORK="${RUNNER_TEMP}/test-bisect-status-git"
+          REMOTE="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          rm -rf "${WORK}"
+          echo "work_dir=${WORK}" >> "$GITHUB_OUTPUT"
+
+          set +e
+          HEADS="$(git ls-remote --heads "${REMOTE}" refs/heads/test-bisect-status)"
+          LS_RC=$?
+          set -e
+          if [[ "${LS_RC}" -ne 0 ]]; then
+            echo "branch_state=unknown" >> "$GITHUB_OUTPUT"
+            echo "meta_path=" >> "$GITHUB_OUTPUT"
+            echo "git ls-remote failed (rc=${LS_RC}); failing so a stale badge cannot look green."
+            exit 1
+          fi
+          if [[ -z "${HEADS}" ]]; then
+            echo "branch_state=absent" >> "$GITHUB_OUTPUT"
+            echo "meta_path=" >> "$GITHUB_OUTPUT"
+            mkdir -p "${WORK}"
+            git -C "${WORK}" init
+            git -C "${WORK}" checkout -b test-bisect-status
+            echo "Confirmed test-bisect-status is absent; prepared empty publish checkout."
+            exit 0
+          fi
+
+          echo "branch_state=present" >> "$GITHUB_OUTPUT"
+          git clone --branch test-bisect-status --single-branch --depth 1 "${REMOTE}" "${WORK}"
+          if [[ -f "${WORK}/meta.json" ]]; then
+            echo "meta_path=${WORK}/meta.json" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "meta_path=" >> "$GITHUB_OUTPUT"
+          echo "test-bisect-status exists but meta.json is missing; failing probe."
+          exit 1
+
+      - name: Prepare pending status artifacts
+        id: prepare_status
+        if: steps.status_checkout.outcome == 'success'
+        env:
+          STATUS_OUT_DIR: ${{ runner.temp }}/test-bisect-status-out
+          STATUS_BRANCH_STATE: ${{ steps.status_checkout.outputs.branch_state }}
+          PUBLISHED_META_PATH: ${{ steps.status_checkout.outputs.meta_path }}
+          STATUS_PHASE: pending
+          HEAD_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/test-bisect/publish-status.py
+
+      - name: Publish pending status branch
+        if: steps.prepare_status.outputs.should_publish == 'true'
+        env:
+          STATUS_OUT_DIR: ${{ runner.temp }}/test-bisect-status-out
+          STATUS_WORK_DIR: ${{ steps.status_checkout.outputs.work_dir }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          WORK="${STATUS_WORK_DIR}"
+          REMOTE="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          test -d "${WORK}"
+          cp "${STATUS_OUT_DIR}/matrix.svg" "${STATUS_OUT_DIR}/matrix.md" "${STATUS_OUT_DIR}/meta.json" "${WORK}/"
+          git -C "${WORK}" add matrix.svg matrix.md meta.json
+          if git -C "${WORK}" diff --staged --quiet; then
+            echo "Status branch already up to date."
+            exit 0
+          fi
+          git -C "${WORK}" \
+            -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Mark test-bisect status pending."
+          git -C "${WORK}" push "${REMOTE}" HEAD:test-bisect-status
+
   bisect:
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -219,13 +319,18 @@ jobs:
           path: ${{ runner.temp }}/test-bisect-agent/
 
       # continue-on-error lets staging/upload run first; this keeps the job red for a
-      # non-zero CLI exit, a success exit with no culprit, or a skipped agent (setup fail).
-      - name: Fail job if the agent failed or culprit is missing
+      # non-zero CLI exit, a success exit with no culprit, weak Argent evidence, or a
+      # skipped agent (setup fail). Argent evidence is checked here (no expected-SHA
+      # secret) so "Re-run failed jobs" re-runs bisect instead of only verify.
+      - name: Fail job if the agent failed, culprit is missing, or Argent evidence is weak
         id: agent_gate
         if: always()
         env:
           AGENT_OUTCOME: ${{ steps.agent.outcome }}
           CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
+          TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
+          APP_PACKAGE: ${{ matrix.app_package }}
+          APP_ID: ${{ matrix.app_id }}
         run: |
           set -euo pipefail
           if [[ "${AGENT_OUTCOME}" == "failure" ]]; then
@@ -237,6 +342,12 @@ jobs:
               echo "Agent exited successfully but did not write ${CULPRIT_FILE}; keeping the job red after staging."
               exit 1
             fi
+            export TEST_BISECT_TRACE="${TRACE_FILE}"
+            export TEST_BISECT_CULPRIT_FILE="${CULPRIT_FILE}"
+            export TEST_BISECT_APP_PACKAGE="${APP_PACKAGE}"
+            export TEST_BISECT_PLATFORM="${APP_ID}"
+            export TEST_BISECT_ARGENT_ONLY=1
+            python3 "${GITHUB_WORKSPACE}/workspace/.github/test-bisect/verify.py"
             exit 0
           fi
           echo "Agent step did not run (outcome=${AGENT_OUTCOME}); keeping the job red after staging."
@@ -481,7 +592,9 @@ jobs:
           path: ${{ runner.temp }}/test-bisect-report/
 
   report:
-    needs: [bisect, verify]
+    # needs mark_running so pending publish finishes (or is skipped) before finals;
+    # always() keeps report alive when mark_running is skipped off main.
+    needs: [bisect, verify, mark_running]
     if: always()
     runs-on: ubuntu-latest
     # Publishes matrix.svg to the unprotected test-bisect-status branch (never main).
@@ -489,7 +602,7 @@ jobs:
       contents: write
     concurrency:
       group: test-bisect-status-publish-${{ github.ref }}
-      cancel-in-progress: false
+      queue: max
     steps:
       - name: Checkout history for ancestry checks
         uses: actions/checkout@v5

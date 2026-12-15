@@ -27,6 +27,7 @@ STATUS_CIRCLE = {
     "pass": "🟢",
     "fail": "🔴",
     "error": "🔴",
+    "pending": "🟡",
     "skipped": "⚪",
 }
 
@@ -34,6 +35,7 @@ SVG_FILL = {
     "pass": "#2da44e",
     "fail": "#cf222e",
     "error": "#cf222e",
+    "pending": "#bf8700",
     "skipped": "#d0d7de",
 }
 
@@ -250,6 +252,7 @@ def should_publish(
     published: dict | None,
     branch_state: str,
     repo: Path,
+    phase: str = "",
 ) -> tuple[str, str]:
     """Return (decision, reason) where decision is publish | skip | error.
 
@@ -261,11 +264,15 @@ def should_publish(
     - absent: ls-remote confirmed the status branch does not exist (initial publish OK)
     - present: checkout exists; meta.json is required
     - unknown: probe failed; error rather than fail open as a first publish
+
+    ``phase=pending`` publishes a yellow building badge at run start; a later
+    final publish for the same (or newer) commit may overwrite it.
     """
     if not tested_sha:
         return "error", "tested head SHA is empty"
 
     state = (branch_state or "").strip().lower()
+    phase_norm = (phase or "").strip().lower()
     if state == "unknown":
         return "error", (
             "could not confirm whether test-bisect-status exists; refusing publish"
@@ -283,11 +290,28 @@ def should_publish(
         )
 
     pub_sha = str(published.get("head_sha") or "").strip()
+    pub_phase = str(published.get("phase") or "").strip().lower()
     try:
         pub_run = int(published.get("run_id") or 0)
         pub_attempt = int(published.get("run_attempt") or 0)
     except (TypeError, ValueError):
         pub_run, pub_attempt = 0, 0
+
+    # Final results may always replace a pending badge for the same commit /
+    # run, even when attempt numbers would otherwise look equal.
+    if pub_phase == "pending" and phase_norm != "pending" and tested_sha == pub_sha:
+        if (run_id, run_attempt) >= (pub_run, pub_attempt):
+            return "publish", "replacing pending badge with final results"
+
+    # Pending must not clobber a completed badge for an equal-or-older run
+    # (e.g. retrying mark_running after report, or same attempt after finals).
+    # A strictly newer run/attempt may show yellow again while rebuilding.
+    if phase_norm == "pending" and pub_phase != "pending" and tested_sha == pub_sha:
+        if (run_id, run_attempt) <= (pub_run, pub_attempt):
+            return "skip", (
+                f"refusing to overwrite final results for {tested_sha[:12]} "
+                f"run {pub_run}.{pub_attempt} with pending {run_id}.{run_attempt}"
+            )
 
     if tested_sha == pub_sha:
         if (run_id, run_attempt) >= (pub_run, pub_attempt):
@@ -342,6 +366,7 @@ def write_status_files(
     head_sha: str,
     run_id: int,
     run_attempt: int,
+    phase: str = "",
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     svg = build_status_svg(
@@ -364,6 +389,9 @@ def write_status_files(
             "expo_rn": expo_rn,
         },
     }
+    phase_norm = (phase or "").strip().lower()
+    if phase_norm:
+        meta["phase"] = phase_norm
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
 
@@ -377,8 +405,12 @@ def _write_github_output(**kwargs: str) -> None:
 
 
 def main() -> int:
-    expo_status, _ = load_expo_rn_status()
-    android_status, _ = load_android_native_status()
+    phase = (os.environ.get("STATUS_PHASE") or "").strip().lower()
+    if phase == "pending":
+        expo_status, android_status = "pending", "pending"
+    else:
+        expo_status, _ = load_expo_rn_status()
+        android_status, _ = load_android_native_status()
     run_url = (os.environ.get("RUN_URL") or "").strip()
     head_sha = (os.environ.get("HEAD_SHA") or "").strip()
     repo = Path(os.environ.get("GITHUB_WORKSPACE") or ".").resolve()
@@ -401,6 +433,7 @@ def main() -> int:
         published=published,
         branch_state=branch_state,
         repo=repo,
+        phase=phase,
     )
     print(reason, file=sys.stderr)
     _write_github_output(
@@ -418,6 +451,7 @@ def main() -> int:
         head_sha=head_sha,
         run_id=run_id,
         run_attempt=run_attempt,
+        phase=phase,
     )
     print(build_status_matrix(android_native=android_status, expo_rn=expo_status))
     if decision == "error":
