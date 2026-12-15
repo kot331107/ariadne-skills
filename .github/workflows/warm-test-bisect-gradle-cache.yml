@@ -1,8 +1,8 @@
 name: warm-test-bisect-gradle-cache
 
 # Trusted writers for the Gradle caches that test-bisect restores on main's
-# cache scope. issue_comment is cache-mode: read and cannot save; tag-triggered
-# runs would save under the tag ref and would not be visible to @test-bisect.
+# cache scope. test-bisect is cache-mode: read and cannot save; tag-triggered
+# runs would save under the tag ref and would not be visible to test-bisect.
 # After moving fixture/*/bad-tip (or changing Gradle-relevant fixture deps without
 # a matching main path push), run this workflow via Actions → workflow_dispatch
 # on main. Keep matrix.gradle_cache_dependency_path identical to test-bisect.yml.
@@ -22,7 +22,7 @@ on:
 jobs:
   warm:
     # workflow_dispatch can target any branch/tag; only main’s cache scope is
-    # restored by @test-bisect. Skip (don’t “succeed while cold”) on other refs.
+    # restored by test-bisect. Skip (don’t “succeed while cold”) on other refs.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 90
