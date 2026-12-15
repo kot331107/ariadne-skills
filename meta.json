@@ -1,10 +1,11 @@
 {
-  "head_sha": "941a427e73075c730c72a617247afa9bc0586e71",
-  "run_id": 49459627639,
+  "head_sha": "8e1777bb42512720c83ce2c286fe4bc9708b06fd",
+  "run_id": 49488362046,
   "run_attempt": 1,
-  "run_url": "https://github.com/kot331107/ariadne-skills/actions/runs/49459627639",
+  "run_url": "https://github.com/kot331107/ariadne-skills/actions/runs/49488362046",
   "statuses": {
-    "android_native": "pass",
-    "expo_rn": "fail"
-  }
+    "android_native": "pending",
+    "expo_rn": "pending"
+  },
+  "phase": "pending"
 }
