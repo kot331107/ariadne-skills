@@ -139,7 +139,7 @@ fun HomeScreen() {
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(
                             role = Role.Button,
-                            onClick = { depth += 1 },
+                            onClick = { depth = DepthHelper.advanceDepth(depth) },
                         )
                         .semantics {
                             role = Role.Button
