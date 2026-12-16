@@ -58,7 +58,7 @@ private val shortcuts = listOf(
 )
 
 private val activity = listOf(
-    ActivityItem("Welcome to Ariadne", "Fixture app for skill and UI testing."),
+    ActivityItem("Welcome to Ariadne", "Open a shortcut or try the Depth control."),
     ActivityItem("Emulator check", "Open Home on the Android emulator."),
     ActivityItem("Argent flow", "Tap shortcuts and Depth increment to exercise gestures."),
     ActivityItem("Depth checks", "Use Depth increment when validating interaction flows."),
