@@ -62,7 +62,7 @@ private val activity = listOf(
     ActivityItem("Emulator check", "Open Home on the Android emulator."),
     ActivityItem("Argent flow", "Tap shortcuts and Depth increment to exercise gestures."),
     ActivityItem("Depth checks", "Use Depth increment when validating interaction flows."),
-    ActivityItem("Shortcut taps", "Select Inbox or Calendar to confirm tile selection state."),
+    ActivityItem("Shortcut taps", "Select a shortcut and check which tile is highlighted."),
 )
 
 @Composable
