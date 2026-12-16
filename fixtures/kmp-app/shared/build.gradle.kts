@@ -32,9 +32,6 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
         }
-        androidMain.dependencies {
-            implementation(compose.preview)
-        }
     }
 }
 
