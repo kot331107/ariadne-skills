@@ -51,7 +51,7 @@ private data class ActivityItem(
 )
 
 private val shortcuts = listOf(
-    Shortcut("inbox", "Inbox", "8 unread", Color(0xFF4338CA)),
+    Shortcut("inbox", "Inbox", "8 unread", Color(0xFF4F46E5)),
     Shortcut("calendar", "Calendar", "3 events", Color(0xFF22C55E)),
     Shortcut("notes", "Notes", "3 drafts", Color(0xFFF59E0B)),
     Shortcut("settings", "Settings", "Profile", Color(0xFFA855F7)),
