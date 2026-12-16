@@ -94,7 +94,7 @@ fun HomeScreen() {
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Sample desktop content for KMP skill checks on emulator, device, and iOS simulator.",
+                    text = "Shared home screen for Android and iOS.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
