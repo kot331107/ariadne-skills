@@ -16,6 +16,9 @@ on:
       - "fixtures/android-native-app/**/*.gradle*"
       - "fixtures/android-native-app/**/gradle-wrapper.properties"
       - "fixtures/android-native-app/gradle.properties"
+      - "fixtures/kmp-app/**/*.gradle*"
+      - "fixtures/kmp-app/**/gradle-wrapper.properties"
+      - "fixtures/kmp-app/gradle.properties"
       - ".github/workflows/warm-test-bisect-gradle-cache.yml"
   workflow_dispatch:
 
@@ -48,6 +51,14 @@ jobs:
               fixture/fixtures/android-native-app/**/*.gradle*
               fixture/fixtures/android-native-app/**/gradle-wrapper.properties
               fixture/fixtures/android-native-app/gradle.properties
+          - app_id: kmp
+            label: KMP
+            bad_tip: fixture/kmp-app/bad-tip
+            needs_yarn: false
+            gradle_cache_dependency_path: |
+              fixture/fixtures/kmp-app/**/*.gradle*
+              fixture/fixtures/kmp-app/**/gradle-wrapper.properties
+              fixture/fixtures/kmp-app/gradle.properties
     env:
       BAD_TIP: ${{ matrix.bad_tip }}
 
@@ -101,3 +112,10 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:assembleDebug --console=plain
+
+      - name: Warm KMP Gradle deps (assembleDebug)
+        if: matrix.app_id == 'kmp'
+        working-directory: fixture/fixtures/kmp-app
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assembleDebug --console=plain

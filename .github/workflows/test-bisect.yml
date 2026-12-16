@@ -146,6 +146,17 @@ jobs:
               fixture/fixtures/android-native-app/**/*.gradle*
               fixture/fixtures/android-native-app/**/gradle-wrapper.properties
               fixture/fixtures/android-native-app/gradle.properties
+          - app_id: kmp
+            label: KMP
+            bad_tip: fixture/kmp-app/bad-tip
+            prompt: prompt-kmp.md
+            platform_json_name: test-bisect-kmp.json
+            app_package: com.ariadne.kmp
+            needs_yarn: false
+            gradle_cache_dependency_path: |
+              fixture/fixtures/kmp-app/**/*.gradle*
+              fixture/fixtures/kmp-app/**/gradle-wrapper.properties
+              fixture/fixtures/kmp-app/gradle.properties
     concurrency:
       # Include ref so a feature-branch workflow_dispatch cannot cancel a main run.
       group: test-bisect-${{ github.ref }}-${{ matrix.app_id }}
@@ -385,6 +396,10 @@ jobs:
             label: Android native
             platform_json_name: test-bisect-android-native.json
             app_package: com.ariadne.androidnative
+          - app_id: kmp
+            label: KMP
+            platform_json_name: test-bisect-kmp.json
+            app_package: com.ariadne.kmp
     concurrency:
       group: test-bisect-verify-${{ github.ref }}-${{ matrix.app_id }}
       cancel-in-progress: true
@@ -508,6 +523,19 @@ jobs:
           TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE }}
         run: python3 .github/test-bisect/verify.py
 
+      - name: Verify KMP expected SHA (trusted harness)
+        id: verify_kmp
+        if: matrix.app_id == 'kmp'
+        env:
+          TEST_BISECT_TRACE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-cursor.stream.jsonl
+          TEST_BISECT_CULPRIT_FILE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-culprit.txt
+          TEST_BISECT_PLATFORM_JSON: ${{ runner.temp }}/${{ matrix.platform_json_name }}
+          TEST_BISECT_PLATFORM: kmp
+          TEST_BISECT_APP_PACKAGE: ${{ matrix.app_package }}
+          # Only this cell's secret is present on this step.
+          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_KMP }}
+        run: python3 .github/test-bisect/verify.py
+
       - name: Stage verify report artifact
         if: always()
         env:
@@ -518,6 +546,7 @@ jobs:
           SELECT_OUTCOME: ${{ steps.select_agent.outcome }}
           VERIFY_EXPO: ${{ steps.verify_expo.outcome }}
           VERIFY_ANDROID: ${{ steps.verify_android.outcome }}
+          VERIFY_KMP: ${{ steps.verify_kmp.outcome }}
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/test-bisect-report"
@@ -526,11 +555,11 @@ jobs:
           if [[ -f "${PLATFORM_JSON}" ]]; then
             cp "${PLATFORM_JSON}" "${RUNNER_TEMP}/test-bisect-report/${PLATFORM_JSON_NAME}"
           fi
-          if [[ "${APP_ID}" == "android_native" ]]; then
-            VERIFY_OUTCOME="${VERIFY_ANDROID}"
-          else
-            VERIFY_OUTCOME="${VERIFY_EXPO}"
-          fi
+          case "${APP_ID}" in
+            android_native) VERIFY_OUTCOME="${VERIFY_ANDROID}" ;;
+            kmp) VERIFY_OUTCOME="${VERIFY_KMP}" ;;
+            *) VERIFY_OUTCOME="${VERIFY_EXPO}" ;;
+          esac
           export VERIFY_OUTCOME
           python3 - <<'PY'
           import json, os

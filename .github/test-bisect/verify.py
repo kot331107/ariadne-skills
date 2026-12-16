@@ -648,6 +648,7 @@ def read_reported_sha(path: Path) -> tuple[str | None, str]:
 PLATFORM_SUMMARY_LABELS = {
     "expo_rn": "Expo Development Build on Android",
     "android_native": "Android native on Android",
+    "kmp": "KMP on Android",
 }
 
 

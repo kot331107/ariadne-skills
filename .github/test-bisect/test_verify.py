@@ -385,18 +385,23 @@ class DevBuildLaunchTests(unittest.TestCase):
             self.assertFalse(payload["sha_ok"])
 
 
+PUBLISH_TEST_SHA = "a" * 40
+
+
 class PublishStatusMatrixTests(unittest.TestCase):
     def test_matrix_covers_both_fixtures_with_circles(self) -> None:
         labels = [label for _, label in publish_status.PLATFORM_COLUMNS]
         self.assertIn("Expo/RN", labels)
         self.assertIn("Android native", labels)
+        self.assertIn("KMP", labels)
         matrix = publish_status.build_status_matrix(
             android_native="pass",
             expo_rn="fail",
+            kmp="pass",
         )
         self.assertEqual(
             matrix,
-            "Android native 🟢 · Expo/RN 🔴",
+            "Android native 🟢 · Expo/RN 🔴 · KMP 🟢",
         )
         self.assertNotIn("Expo Go", matrix)
         self.assertNotIn("argent", matrix.lower())
@@ -405,22 +410,25 @@ class PublishStatusMatrixTests(unittest.TestCase):
         matrix = publish_status.build_status_matrix(
             android_native="skipped",
             expo_rn="pass",
+            kmp="skipped",
         )
         self.assertEqual(
             matrix,
-            "Android native ⚪ · Expo/RN 🟢",
+            "Android native ⚪ · Expo/RN 🟢 · KMP ⚪",
         )
 
     def test_pending_uses_yellow_circle(self) -> None:
         matrix = publish_status.build_status_matrix(
             android_native="pending",
             expo_rn="pending",
+            kmp="pending",
         )
         self.assertIn("🟡", matrix)
         self.assertIn("Android native", matrix)
         svg = publish_status.build_status_svg(
             android_native="pending",
             expo_rn="pending",
+            kmp="pending",
         )
         self.assertIn("#bf8700", svg)
         self.assertIn("Android native", svg)
@@ -430,6 +438,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
         svg = publish_status.build_status_svg(
             android_native="pass",
             expo_rn="error",
+            kmp="pass",
             run_url="https://example.test/run/1",
         )
         self.assertIn("#2da44e", svg)
@@ -441,7 +450,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
 
     def test_final_results_replace_pending_badge(self) -> None:
         repo = Path(__file__).resolve().parents[2]
-        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        sha = PUBLISH_TEST_SHA
         decision, reason = publish_status.should_publish(
             tested_sha=sha,
             run_id=10,
@@ -461,7 +470,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
 
     def test_pending_does_not_overwrite_final_same_run(self) -> None:
         repo = Path(__file__).resolve().parents[2]
-        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        sha = PUBLISH_TEST_SHA
         decision, reason = publish_status.should_publish(
             tested_sha=sha,
             run_id=10,
@@ -481,7 +490,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
 
     def test_newer_run_pending_may_overwrite_final(self) -> None:
         repo = Path(__file__).resolve().parents[2]
-        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        sha = PUBLISH_TEST_SHA
         decision, reason = publish_status.should_publish(
             tested_sha=sha,
             run_id=11,
@@ -541,7 +550,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
 
     def test_should_publish_same_commit_requires_newer_run(self) -> None:
         repo = Path(__file__).resolve().parents[2]
-        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        sha = PUBLISH_TEST_SHA
         decision, _ = publish_status.should_publish(
             tested_sha=sha,
             run_id=5,
@@ -563,7 +572,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
 
     def test_should_publish_unknown_branch_is_error(self) -> None:
         repo = Path(__file__).resolve().parents[2]
-        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        sha = PUBLISH_TEST_SHA
         decision, reason = publish_status.should_publish(
             tested_sha=sha,
             run_id=99,
@@ -577,7 +586,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
 
     def test_should_publish_absent_allows_initial(self) -> None:
         repo = Path(__file__).resolve().parents[2]
-        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        sha = PUBLISH_TEST_SHA
         decision, reason = publish_status.should_publish(
             tested_sha=sha,
             run_id=1,
@@ -591,7 +600,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
 
     def test_should_publish_present_without_meta_is_error(self) -> None:
         repo = Path(__file__).resolve().parents[2]
-        sha = publish_status._git("rev-parse", "HEAD", cwd=repo).stdout.strip()
+        sha = PUBLISH_TEST_SHA
         decision, reason = publish_status.should_publish(
             tested_sha=sha,
             run_id=99,
@@ -728,6 +737,24 @@ class LoadReportEnvTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
+            kmp = root / f"test-bisect-report-kmp-{run_id}-1"
+            kmp.mkdir()
+            (root / f"test-bisect-started-kmp-{run_id}-1").mkdir()
+            (kmp / "outcomes-kmp.json").write_text(
+                json.dumps(
+                    {
+                        "paths_outcome": "success",
+                        "agent_outcome": "success",
+                        "verify_outcome": "success",
+                        "source_agent_attempt": 1,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (kmp / "test-bisect-kmp.json").write_text(
+                json.dumps({"platform": "kmp", "status": "pass"}),
+                encoding="utf-8",
+            )
 
             github_env = root / "github.env"
             os.environ["REPORT_ROOT"] = str(root)
@@ -749,8 +776,15 @@ class LoadReportEnvTests(unittest.TestCase):
             self.assertIn("VERIFY_OUTCOME_EXPO_RN=success", text)
             self.assertIn("AGENT_OUTCOME_ANDROID_NATIVE=", text)
             self.assertIn("VERIFY_OUTCOME_ANDROID_NATIVE=failure", text)
+            self.assertIn("VERIFY_OUTCOME_KMP=success", text)
             selected = root / "selected" / "test-bisect-expo-rn.json"
             self.assertTrue(selected.is_file())
+            kmp_selected = root / "selected" / "test-bisect-kmp.json"
+            self.assertTrue(kmp_selected.is_file())
+            self.assertEqual(
+                json.loads(kmp_selected.read_text(encoding="utf-8"))["status"],
+                "pass",
+            )
 
     def test_latest_started_without_report_refuses_stale_pass(self) -> None:
         import load_report_env
@@ -856,7 +890,7 @@ class LoadReportEnvTests(unittest.TestCase):
             os.environ["DOWNLOAD_REPORT_OUTCOME"] = "success"
             os.environ["GITHUB_ENV"] = str(github_env)
             try:
-                self.assertEqual(load_report_env.main(), 1)  # expo cell missing → selection error
+                self.assertEqual(load_report_env.main(), 1)  # other cells missing → selection error
             finally:
                 os.environ.pop("REPORT_ROOT", None)
                 os.environ.pop("GITHUB_RUN_ID", None)
@@ -962,6 +996,10 @@ class VerifySummaryLabelTests(unittest.TestCase):
         self.assertEqual(
             verify.platform_summary_label("expo_rn"),
             "Expo Development Build on Android",
+        )
+        self.assertEqual(
+            verify.platform_summary_label("kmp"),
+            "KMP on Android",
         )
 
     def test_write_summary_uses_platform(self) -> None:
