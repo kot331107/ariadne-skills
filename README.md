@@ -18,10 +18,6 @@ Install search-first-bad-commit for this project by following https://raw.github
 Update search-first-bad-commit using https://raw.githubusercontent.com/kot331107/ariadne-skills/main/INSTALL.md. Follow the Updating section; use the manual refresh steps when the install record says it was installed manually.
 ```
 
-## Releases
-
-Published versions are on **[GitHub Releases](https://github.com/kot331107/ariadne-skills/releases)**. Watch the repository (Watch → Custom → Releases) to get notified when a new version ships. Release **v0.1.0** notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md).
-
 ## Skills
 
 | Skill | What it does |

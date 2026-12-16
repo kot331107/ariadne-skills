@@ -28,10 +28,16 @@ Stage `skills/search-first-bad-commit` from a **pinned upstream commit** (resolv
 
 ## Updating
 
-For **each** directory to refresh, choose the path from its recorded **`installer`** (`skills-cli` vs `manual` in lock + **`.search-first-bad-commit-install.json`** whose **`destination`** matches—do not reuse another host's record; user-wide: check beside the install directory and beside **`.skill-lock.json`** in the CLI global state directory). **Ask before overwriting** local edits. Compare to a baseline for **that** copy: lock **`commit`** or matching install record **`resolvedCommit`**; when the lock has no **`commit`**, use install-time evidence for **that** destination, or **user confirmation** when no trusted baseline exists—do **not** re-resolve a moving **`ref`** or guess commits from the on-disk tree alone.
+Locate the installed copy for the **requested host and scope** (host `DEST` paths under [Manual install](#manual-install)). Honor the user's requested scope; if they did not specify one, use the copy the host **actually loads**. Choose the refresh path from that copy's recorded **`installer`** (`skills-cli` vs `manual` in the lock + **`.search-first-bad-commit-install.json`** whose **`destination`** matches—do not reuse another host's record; user-wide: check beside the install directory and beside **`.skill-lock.json`** in the CLI global state directory).
 
-**`skills-cli`:** when every CLI-managed copy at this scope has a baseline (and overwrites are approved), run **`skills update search-first-bad-commit`** with the same scope and permitted runner as install. If any such copy lacks a baseline, leave it in place, report it, and do **not** run **`skills update`**.
+Upstream **`metadata.version`** in `SKILL.md` is a quoted SemVer string (`x.y.z`). **Maintainers bump it** whenever the skill body or bundled `references/` change.
+
+1. **Compare versions first.** Read `metadata.version` from the installed copy's `SKILL.md` frontmatter and from upstream. If both are present and equal, report that the skill is current and **stop**.
+2. **When versions differ** (or the installed copy has **no** version—treat that as a **one-time migration**): compare the installed `SKILL.md` body and bundled `references/` with upstream, summarize the changes for the user, and **update only when upstream is newer** (SemVer greater than installed, or installed missing a version). Do not downgrade a newer installed version.
+3. **Local edits.** When a recorded source commit is available for that copy (lock **`commit`** or matching install record **`resolvedCommit`**), compare the on-disk tree to that commit. **Ask before replacing files** if local edits exist or cannot be ruled out (no trusted source commit, or the comparison is inconclusive). Do **not** re-resolve a moving **`ref`** solely to invent a baseline.
+
+**`skills-cli`:** when overwrites are approved (or no local edits), run **`skills update search-first-bad-commit`** with the same scope and permitted runner as install.
 
 **`manual`:** [Manual install](#manual-install) staging only—stage the replacement outside `DEST`, run the staged-tree file check, then move the existing copy aside and place the staged tree.
 
-After any update, confirm `SKILL.md` and every `references/` file in host `DEST`; refresh or **clear** stale **`resolvedCommit`** in the matching install record from trusted evidence when the lock still omits **`commit`**. Report path and revision (or **unknown**); start a **new session** if the skill does not reload.
+After any update, confirm `SKILL.md` and every `references/` file in host `DEST`; refresh or **clear** stale **`resolvedCommit`** in the matching install record from trusted evidence when the lock still omits **`commit`**. Report path, `metadata.version`, and revision (or **unknown**); start a **new session** if the skill does not reload.
