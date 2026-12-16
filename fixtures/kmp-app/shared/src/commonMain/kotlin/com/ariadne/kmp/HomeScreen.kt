@@ -119,7 +119,7 @@ fun HomeScreen() {
                     }
                 }
                 Text(
-                    text = "Selected shortcut: ${selected ?: "none"}",
+                    text = "Selected shortcut: ${selected ?: "None"}",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.semantics { contentDescription = "Selected shortcut" },
                 )
