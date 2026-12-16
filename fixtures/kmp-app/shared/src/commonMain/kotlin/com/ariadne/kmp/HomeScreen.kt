@@ -118,9 +118,6 @@ fun HomeScreen() {
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        if (row.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
                     }
                 }
                 Text(
@@ -139,7 +136,7 @@ fun HomeScreen() {
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(
                             role = Role.Button,
-                            onClick = { depth = DepthHelper.advanceDepth(depth) },
+                            onClick = { depth++ },
                         )
                         .semantics {
                             role = Role.Button
