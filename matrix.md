@@ -1,1 +1,1 @@
-Android native 🟡 · Expo/RN 🟡 · KMP 🟡
+Android native 🟢 · Expo/RN 🟢 · KMP 🟢
