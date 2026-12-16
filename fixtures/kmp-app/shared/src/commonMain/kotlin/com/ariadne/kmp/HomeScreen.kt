@@ -134,7 +134,7 @@ fun HomeScreen() {
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable(
                             role = Role.Button,
-                            onClick = { depth++ },
+                            onClick = { depth = depth++ },
                         )
                         .semantics {
                             contentDescription = "Depth increment"
