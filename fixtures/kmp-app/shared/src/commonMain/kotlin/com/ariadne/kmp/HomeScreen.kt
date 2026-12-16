@@ -156,7 +156,7 @@ fun HomeScreen() {
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Activity", style = MaterialTheme.typography.titleMedium)
                 activity.forEach { item ->
                     Column(
