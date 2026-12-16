@@ -166,7 +166,6 @@
 /* Begin XCBuildConfiguration section */
 		3A2F9B072C4E100100A1B2C3 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 3A2F9B082C4E100100A1B2C3 /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -178,7 +177,6 @@
 		};
 		3A2F9B0B2C4E100100A1B2C3 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 3A2F9B082C4E100100A1B2C3 /* Config.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;

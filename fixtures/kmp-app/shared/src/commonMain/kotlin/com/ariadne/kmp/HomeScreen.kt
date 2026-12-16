@@ -47,7 +47,6 @@ private data class Shortcut(
 )
 
 private data class ActivityItem(
-    val id: String,
     val title: String,
     val body: String,
 )
@@ -60,11 +59,11 @@ private val shortcuts = listOf(
 )
 
 private val activity = listOf(
-    ActivityItem("1", "Welcome to Ariadne", "Fixture app for skill and UI testing."),
-    ActivityItem("2", "Emulator check", "Confirm the Compose home screen renders on the Android emulator."),
-    ActivityItem("3", "Argent flow", "Tap shortcuts and Depth increment to exercise gestures."),
-    ActivityItem("4", "Depth checks", "Use Depth increment when validating interaction flows."),
-    ActivityItem("5", "Shortcut taps", "Select Inbox or Calendar to confirm tile selection state."),
+    ActivityItem("Welcome to Ariadne", "Fixture app for skill and UI testing."),
+    ActivityItem("Emulator check", "Confirm the Compose home screen renders on the Android emulator."),
+    ActivityItem("Argent flow", "Tap shortcuts and Depth increment to exercise gestures."),
+    ActivityItem("Depth checks", "Use Depth increment when validating interaction flows."),
+    ActivityItem("Shortcut taps", "Select Inbox or Calendar to confirm tile selection state."),
 )
 
 @Composable
