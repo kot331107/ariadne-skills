@@ -1,1 +1,1 @@
-Android native 🟡 · Expo/RN 🟡
+Android native 🟢 · Expo/RN 🟢
