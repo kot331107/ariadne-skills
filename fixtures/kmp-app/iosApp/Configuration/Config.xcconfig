@@ -1,0 +1,6 @@
+TEAM_ID=
+BUNDLE_ID=com.ariadne.kmp
+APP_NAME=kmp-app
+CURRENT_PROJECT_VERSION = 1
+FRAMEWORK_SEARCH_PATHS = $(inherited) "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+OTHER_LDFLAGS = $(inherited) -framework shared

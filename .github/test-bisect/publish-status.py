@@ -21,6 +21,7 @@ STATUS_BRANCH = "test-bisect-status"
 PLATFORM_COLUMNS = (
     ("android_native", "Android native"),
     ("expo_rn", "Expo/RN"),
+    ("kmp", "KMP"),
 )
 
 STATUS_CIRCLE = {
@@ -149,15 +150,29 @@ def load_android_native_status() -> tuple[str, dict]:
     )
 
 
+def load_kmp_status() -> tuple[str, dict]:
+    return load_platform_status(
+        path_env="TEST_BISECT_KMP_JSON",
+        paths_outcome_env="PATHS_OUTCOME_KMP",
+        agent_outcome_env="AGENT_OUTCOME_KMP",
+        verify_outcome_env="VERIFY_OUTCOME_KMP",
+        bisect_result_env="BISECT_RESULT_KMP",
+        result_override_env="RESULT_KMP",
+        setup_label="KMP",
+    )
+
+
 def build_status_matrix(
     *,
     android_native: str,
     expo_rn: str,
+    kmp: str,
 ) -> str:
-    """One-line status: ``Android native 🟢 · Expo/RN 🔴``."""
+    """One-line status: ``Android native 🟢 · Expo/RN 🔴 · KMP 🟢``."""
     statuses = {
         "android_native": android_native,
         "expo_rn": expo_rn,
+        "kmp": kmp,
     }
     parts = [
         f"{label} {status_circle(statuses[app_id])}"
@@ -170,12 +185,14 @@ def build_status_svg(
     *,
     android_native: str,
     expo_rn: str,
+    kmp: str,
     run_url: str = "",
 ) -> str:
     """Inline SVG: ``Platform ● Platform ●`` for the skill-table status row."""
     statuses = {
         "android_native": android_native,
         "expo_rn": expo_rn,
+        "kmp": kmp,
     }
     font = (
         "-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif"
@@ -376,6 +393,7 @@ def write_status_files(
     *,
     android_native: str,
     expo_rn: str,
+    kmp: str,
     run_url: str,
     head_sha: str,
     run_id: int,
@@ -386,11 +404,12 @@ def write_status_files(
     svg = build_status_svg(
         android_native=android_native,
         expo_rn=expo_rn,
+        kmp=kmp,
         run_url=run_url,
     )
     (out_dir / "matrix.svg").write_text(svg, encoding="utf-8")
     (out_dir / "matrix.md").write_text(
-        build_status_matrix(android_native=android_native, expo_rn=expo_rn) + "\n",
+        build_status_matrix(android_native=android_native, expo_rn=expo_rn, kmp=kmp) + "\n",
         encoding="utf-8",
     )
     meta = {
@@ -401,6 +420,7 @@ def write_status_files(
         "statuses": {
             "android_native": android_native,
             "expo_rn": expo_rn,
+            "kmp": kmp,
         },
     }
     phase_norm = (phase or "").strip().lower()
@@ -421,10 +441,11 @@ def _write_github_output(**kwargs: str) -> None:
 def main() -> int:
     phase = (os.environ.get("STATUS_PHASE") or "").strip().lower()
     if phase == "pending":
-        expo_status, android_status = "pending", "pending"
+        expo_status, android_status, kmp_status = "pending", "pending", "pending"
     else:
         expo_status, _ = load_expo_rn_status()
         android_status, _ = load_android_native_status()
+        kmp_status, _ = load_kmp_status()
     run_url = (os.environ.get("RUN_URL") or "").strip()
     head_sha = (os.environ.get("HEAD_SHA") or "").strip()
     repo = Path(os.environ.get("GITHUB_WORKSPACE") or ".").resolve()
@@ -461,13 +482,14 @@ def main() -> int:
         out_dir,
         android_native=android_status,
         expo_rn=expo_status,
+        kmp=kmp_status,
         run_url=run_url,
         head_sha=head_sha,
         run_id=run_id,
         run_attempt=run_attempt,
         phase=phase,
     )
-    print(build_status_matrix(android_native=android_status, expo_rn=expo_status))
+    print(build_status_matrix(android_native=android_status, expo_rn=expo_status, kmp=kmp_status))
     if decision == "error":
         print(f"Publish gate error for {STATUS_BRANCH}; failing job.", file=sys.stderr)
         return 1
