@@ -105,7 +105,7 @@ fun HomeScreen() {
                 shortcuts.chunked(2).forEach { row ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         row.forEach { item ->
                             val isSelected = selected == item.id
