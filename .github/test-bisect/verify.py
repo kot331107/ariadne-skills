@@ -72,12 +72,14 @@ SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 # Exact quoted accessibility label only — not Activity copy that merely mentions the phrase.
 # Legacy: button "Depth increment" (x,y,w,h) tap=(tx,ty)
 # android-devtools: Button "Depth increment" [clickable] @(tx,ty)
+# Compose (Argent): View "Depth increment" @(tx,ty) — not the combined parent
+#   View "Depth increment / 0 / Depth value / …" label.
 ELEMENT_LINE_RE = re.compile(
     rf'(?P<line>[^\n]*"{re.escape(INCREMENT_LABEL)}"[^\n]*)',
 )
 # @(x,y) hit targets must be the control whose accessibility label is exactly the quote.
 AT_LABEL_RE = re.compile(
-    rf'(?i)\b(?:Button|button)\s+"{re.escape(INCREMENT_LABEL)}"(?:\s|\[|\(|@|$)'
+    rf'(?i)\b(?:Button|button|View|view)\s+"{re.escape(INCREMENT_LABEL)}"(?:\s|\[|\(|@|$)'
 )
 FRAME_RE = re.compile(
     r"\((?P<x>-?\d+(?:\.\d+)?),(?P<y>-?\d+(?:\.\d+)?),"
@@ -218,6 +220,15 @@ def params_target_increment(params: object) -> bool:
         selector = params.get("selector")
         if isinstance(selector, dict) and blob_has(_dump(selector), INCREMENT_LABEL):
             return True
+        # run-sequence: nested await/tap steps may carry selector.text.
+        steps = params.get("steps") or params.get("actions") or params.get("sequence")
+        if isinstance(steps, list):
+            for step in steps:
+                if not isinstance(step, dict):
+                    continue
+                step_args = step.get("args") or step.get("parameters")
+                if step_args is not None and params_target_increment(step_args):
+                    return True
     return blob_has(blob, INCREMENT_LABEL) and extract_tap_point(params) is None
 
 
@@ -266,7 +277,8 @@ def parse_increment_targets(blob: str) -> list[IncrementTarget]:
         if frame is not None:
             x, y, w, h = (float(frame.group(k)) for k in ("x", "y", "w", "h"))
         elif tap_x is not None and tap_y is not None and at_point is not None:
-            # Center-only targets require Button "Depth increment", not Activity prose.
+            # Center-only targets require Button/View "Depth increment", not Activity prose
+            # or Compose's combined parent accessibility string.
             if AT_LABEL_RE.search(line) is None:
                 continue
             x, y, w, h = tap_x, tap_y, 0.0, 0.0

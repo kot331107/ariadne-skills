@@ -72,6 +72,29 @@ class ParseIncrementTargetsTests(unittest.TestCase):
         self.assertEqual(len(targets), 1)
         self.assertTrue(targets[0].contains(0.5, 0.825))
 
+    def test_compose_view_at_point(self) -> None:
+        """Argent Compose trees emit View, not Button, for contentDescription."""
+        blob = "\n".join(
+            [
+                'View "Depth increment / 0 / Depth value / Tap Depth to go deeper" '
+                "[clickable] @(0.5,0.552)",
+                '  View "Depth increment" @(0.5,0.552)',
+                '  View "0" @(0.5,0.552)',
+                '  View "Depth value" @(0.5,0.552)',
+            ]
+        )
+        targets = verify.parse_increment_targets(blob)
+        self.assertEqual(len(targets), 1)
+        self.assertTrue(targets[0].contains(0.5, 0.552))
+        self.assertTrue(targets[0].contains(0.5, 0.566))  # within POINT_EPS
+
+    def test_compose_combined_parent_label_alone_is_not_a_target(self) -> None:
+        blob = (
+            'View "Depth increment / 0 / Depth value / Tap Depth to go deeper" '
+            "[clickable] @(0.5,0.552)"
+        )
+        self.assertEqual(verify.parse_increment_targets(blob), [])
+
     def test_activity_prose_at_point_is_not_a_target(self) -> None:
         blob = "\n".join(
             [
@@ -222,6 +245,71 @@ class DevBuildLaunchTests(unittest.TestCase):
             ok, detail = verify.parse_trace(trace)
         self.assertTrue(ok, detail)
         self.assertIn(verify.APP_PACKAGE, detail)
+
+    def test_compose_view_tap_and_observe_passes(self) -> None:
+        tree = "\n".join(
+            [
+                'View "Depth increment / 0 / Depth value / Tap Depth to go deeper" '
+                "[clickable] @(0.5,0.552)",
+                '  View "Depth increment" @(0.5,0.552)',
+                '  View "Depth value" @(0.5,0.552)',
+            ]
+        )
+        after = tree.replace(" / 0 / ", " / 1 / ")
+        events = [
+            _mcp_event(
+                "0",
+                "launch-app",
+                {"udid": "emulator-5554", "bundleId": verify.APP_PACKAGE},
+            ),
+            _mcp_event("1", "describe", {"udid": "emulator-5554"}, result_text=tree),
+            _mcp_event(
+                "2",
+                "gesture-tap",
+                {"udid": "emulator-5554", "x": 0.5, "y": 0.552},
+                result_text=after,
+            ),
+            _mcp_event(
+                "3",
+                "describe",
+                {"udid": "emulator-5554"},
+                result_text=after,
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "trace.jsonl"
+            trace.write_text(
+                "\n".join(json.dumps(event) for event in events) + "\n",
+                encoding="utf-8",
+            )
+            ok, detail = verify.parse_trace(trace)
+        self.assertTrue(ok, detail)
+        self.assertIn("Depth increment", detail)
+        self.assertIn("Depth value", detail)
+
+    def test_run_sequence_nested_selector_counts_as_increment(self) -> None:
+        """Nested await-ui-element selector.text must count even alongside coordinate taps."""
+        self.assertTrue(
+            verify.params_target_increment(
+                {
+                    "udid": "emulator-5554",
+                    "steps": [
+                        {
+                            "tool": "gesture-tap",
+                            "args": {"udid": "emulator-5554", "x": 0.5, "y": 0.566},
+                        },
+                        {
+                            "tool": "await-ui-element",
+                            "args": {
+                                "udid": "emulator-5554",
+                                "condition": "visible",
+                                "selector": {"text": "Depth increment"},
+                            },
+                        },
+                    ],
+                }
+            )
+        )
 
     def test_expo_go_launch_alone_fails(self) -> None:
         tree = 'Button "Depth increment" [clickable] @(0.5,0.825)\nStaticText "Depth value" value="0" @(0.5,0.812)'
