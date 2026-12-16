@@ -20,7 +20,7 @@ Update search-first-bad-commit using https://raw.githubusercontent.com/kot331107
 
 ## Releases
 
-Published versions are on **[GitHub Releases](https://github.com/kot331107/ariadne-skills/releases)**. Watch the repository (Watch → Custom → Releases) to get notified when a new version ships. Release **v0.1.0** notes: [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md).
+Published versions are on **[GitHub Releases](https://github.com/kot331107/ariadne-skills/releases)**. Watch the repository (Watch → Custom → Releases) to get notified when a new version ships.
 
 ## Skills
 
