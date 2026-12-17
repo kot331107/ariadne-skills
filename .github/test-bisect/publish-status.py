@@ -212,9 +212,10 @@ def build_status_svg(
     for app_id, label in PLATFORM_COLUMNS:
         fill = SVG_FILL.get(statuses[app_id], SVG_FILL["skipped"])
         text_w = max(len(label) * char_w, 1.0)
-        label_x = cursor
         circle_x = cursor + text_w + label_gap + radius
-        segments.append((label, fill, label_x, circle_x))
+        # Anchor the label end so the gap to the circle is exactly label_gap.
+        text_x = circle_x - label_gap - radius
+        segments.append((label, fill, text_x, circle_x))
         cursor = circle_x + radius + group_gap
     width = int(cursor - group_gap + pad_x)
 
@@ -225,10 +226,10 @@ def build_status_svg(
     ]
     if run_url:
         parts.append(f'<a href="{_xml_escape(run_url)}">')
-    for label, fill, label_x, circle_x in segments:
+    for label, fill, text_x, circle_x in segments:
         parts.append(
-            f'<text x="{label_x:.1f}" y="{baseline}" fill="#57606a" font-size="12" '
-            f'font-family="{font}">{_xml_escape(label)}</text>'
+            f'<text x="{text_x:.1f}" y="{baseline}" text-anchor="end" fill="#57606a" '
+            f'font-size="12" font-family="{font}">{_xml_escape(label)}</text>'
         )
         parts.append(f'<circle cx="{circle_x:.1f}" cy="{cy}" r="{radius}" fill="{fill}"/>')
     if run_url:
