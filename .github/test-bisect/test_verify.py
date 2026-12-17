@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -447,6 +448,25 @@ class PublishStatusMatrixTests(unittest.TestCase):
         self.assertIn(">Android native</text>", svg)
         self.assertLess(svg.index("Android native"), svg.index("#2da44e"))
         self.assertNotIn("argent", svg.lower())
+
+    def test_svg_label_circle_gap_is_consistent(self) -> None:
+        svg = publish_status.build_status_svg(
+            android_native="pass",
+            expo_rn="fail",
+            kmp="pass",
+        )
+        label_gap = 6.0
+        radius = 6.0
+        texts = re.findall(
+            r'<text x="([0-9.]+)"[^>]*text-anchor="end"[^>]*>([^<]+)</text>',
+            svg,
+        )
+        circles = re.findall(r'<circle cx="([0-9.]+)" cy="11" r="6"', svg)
+        self.assertEqual(len(texts), 3)
+        self.assertEqual(len(circles), 3)
+        for (text_x, _label), circle_x in zip(texts, circles, strict=True):
+            gap = float(circle_x) - radius - float(text_x)
+            self.assertAlmostEqual(gap, label_gap, places=1)
 
     def test_final_results_replace_pending_badge(self) -> None:
         repo = Path(__file__).resolve().parents[2]
