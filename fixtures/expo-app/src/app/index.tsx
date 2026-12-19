@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
   },
   logo: {
     width: '100%',
-    aspectRatio: 2,
+    aspectRatio: 1024 / 682,
     borderRadius: 16,
     marginBottom: 8,
     backgroundColor: '#0B0F14',
