@@ -22,7 +22,7 @@ Update search-first-bad-commit using https://raw.githubusercontent.com/kot331107
 
 | Skill | What it does |
 | --- | --- |
-| [`search-first-bad-commit`](skills/search-first-bad-commit/) | Finds the commit that introduced a UI regression (React Native, Expo, or native iOS/Android) by rebuilding older commits, replaying a repro with Argent, then running `git bisect`<br>[a video demo](https://lnkd.in/p/eq4NC4zd)<br><br>[![test-bisect status](https://raw.githubusercontent.com/kot331107/ariadne-skills/test-bisect-status/matrix.svg)](https://github.com/kot331107/ariadne-skills/actions/workflows/test-bisect.yml) |
+| [`search-first-bad-commit`](skills/search-first-bad-commit/) | Finds the commit that introduced a UI regression (React Native, Expo, or native iOS/Android) by rebuilding older commits, replaying a repro with Argent, then running `git bisect`<br>[a video demo](https://github.com/user-attachments/assets/9c7d6e15-15c4-4352-a084-b613bbdd508f)<br><br>[![test-bisect status](https://raw.githubusercontent.com/kot331107/ariadne-skills/test-bisect-status/matrix.svg)](https://github.com/kot331107/ariadne-skills/actions/workflows/test-bisect.yml) |
 
 More skills go under `skills/`.
 
