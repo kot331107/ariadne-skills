@@ -50,7 +50,7 @@ struct HomeView: View {
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Ariadne Skills")
-                .font(.title2.weight(.semibold))
+                .font(.title2.weight(.bold))
             Text("Native development fixture")
                 .font(.subheadline)
                 .foregroundStyle(.tint)
