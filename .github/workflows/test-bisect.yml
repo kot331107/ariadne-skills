@@ -1,5 +1,9 @@
 name: test-bisect
 
+# GitHub delivers a merged PR as a push to main. Path filters keep unrelated
+# merges from launching the full device matrix. Jobs still require that SHA
+# to be the merge commit of a PR into main, so a direct push does not run
+# the suite. Manual dispatch is omitted so this flow starts from main only.
 on:
   push:
     branches: [main]
@@ -7,13 +11,66 @@ on:
       - "skills/search-first-bad-commit/**"
       - ".github/test-bisect/**"
       - ".github/workflows/test-bisect.yml"
-  workflow_dispatch:
 
 jobs:
+  require_merged_pr:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      ok: ${{ steps.check.outputs.ok }}
+    steps:
+      - name: Require this SHA to be a merged PR into main
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ok=false
+          pr_number=""
+          pulls_json="${RUNNER_TEMP}/associated-pulls.json"
+          for attempt in 1 2 3 4 5; do
+            curl -fsSL \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls?per_page=100" \
+              > "${pulls_json}"
+            pr_number="$(
+              PULLS_JSON="${pulls_json}" python3 - <<'PY'
+          import json, os
+          sha = os.environ["GITHUB_SHA"]
+          with open(os.environ["PULLS_JSON"], encoding="utf-8") as fh:
+              prs = json.load(fh)
+          for pr in prs:
+              base = (pr.get("base") or {}).get("ref")
+              if pr.get("merged_at") and base == "main" and pr.get("merge_commit_sha") == sha:
+                  print(pr["number"])
+                  break
+          PY
+            )"
+            if [[ -n "${pr_number}" ]]; then
+              ok=true
+              echo "Merged PR #${pr_number} landed as ${GITHUB_SHA}."
+              break
+            fi
+            echo "No merged PR with merge_commit_sha=${GITHUB_SHA} yet (attempt ${attempt})."
+            sleep 3
+          done
+          echo "ok=${ok}" >> "$GITHUB_OUTPUT"
+          if [[ "${ok}" != true ]]; then
+            echo "Skipping test-bisect: ${GITHUB_SHA} is not the merge commit of a PR into main."
+          fi
+
   # Publish yellow "pending" circles ASAP so the README badge is not a broken image
   # while bisect/verify are still running. Final report overwrites with pass/fail.
   mark_running:
-    if: github.ref == 'refs/heads/main'
+    needs: [require_merged_pr]
+    if: needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -111,6 +168,8 @@ jobs:
           git -C "${WORK}" push "${REMOTE}" HEAD:test-bisect-status
 
   bisect:
+    needs: [require_merged_pr]
+    if: needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.runs_on }}
     timeout-minutes: 180
     # Restore caches written on main by warm-test-bisect-gradle-cache.yml; do not save.
@@ -174,7 +233,6 @@ jobs:
             runs_on: macos-latest
             device_platform: ios
     concurrency:
-      # Include ref so a feature-branch workflow_dispatch cannot cancel a main run.
       group: test-bisect-${{ github.ref }}-${{ matrix.app_id }}
       cancel-in-progress: true
     env:
@@ -442,8 +500,8 @@ jobs:
   # Trusted verification: harness from workflow commit only; one expected-SHA secret per cell.
   # Never run on the same runner filesystem as the unsandboxed agent.
   verify:
-    needs: [bisect]
-    if: always()
+    needs: [require_merged_pr, bisect]
+    if: always() && needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -702,10 +760,10 @@ jobs:
           path: ${{ runner.temp }}/test-bisect-report/
 
   report:
-    # needs mark_running so pending publish finishes (or is skipped) before finals;
-    # always() keeps report alive when mark_running is skipped off main.
-    needs: [bisect, verify, mark_running]
-    if: always()
+    # needs mark_running so pending publish finishes before finals;
+    # always() keeps report alive when bisect/verify fail on main.
+    needs: [require_merged_pr, bisect, verify, mark_running]
+    if: always() && needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Publishes matrix.svg to the unprotected test-bisect-status branch (never main).
     permissions:
