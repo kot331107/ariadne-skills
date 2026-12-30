@@ -137,7 +137,7 @@ private struct ShortcutTile: View {
             VStack(alignment: .leading, spacing: 6) {
                 Circle()
                     .fill(item.color)
-                    .frame(width: 10, height: 10)
+                    .frame(width: 9, height: 9)
                 Text(item.title)
                     .font(.subheadline.weight(.semibold))
                 Text(item.detail)
