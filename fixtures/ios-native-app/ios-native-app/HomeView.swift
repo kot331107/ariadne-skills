@@ -14,7 +14,7 @@ private struct ActivityItem: Identifiable {
 }
 
 private let shortcuts: [Shortcut] = [
-    Shortcut(id: "inbox", title: "Inbox", detail: "7 unread", color: Color(red: 0.26, green: 0.22, blue: 0.79)),
+    Shortcut(id: "inbox", title: "Inbox", detail: "7 unread", color: Color(red: 0.24, green: 0.23, blue: 0.78)),
     Shortcut(id: "calendar", title: "Calendar", detail: "2 events", color: Color(red: 0.13, green: 0.77, blue: 0.37)),
     Shortcut(id: "notes", title: "Notes", detail: "4 drafts", color: Color(red: 0.96, green: 0.62, blue: 0.04)),
     Shortcut(id: "settings", title: "Settings", detail: "Preferences", color: Color(red: 0.66, green: 0.33, blue: 0.97)),
