@@ -149,7 +149,7 @@ private struct ShortcutTile: View {
             .background(selected ? item.color.opacity(0.2) : Color(.systemBackground))
             .overlay(
                 RoundedRectangle(cornerRadius: 16)
-                    .stroke(item.color, lineWidth: 2)
+                    .stroke(item.color, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 16))
         }
