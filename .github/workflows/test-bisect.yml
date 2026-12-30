@@ -163,13 +163,13 @@ jobs:
               fixture/fixtures/kmp-app/**/*.gradle*
               fixture/fixtures/kmp-app/**/gradle-wrapper.properties
               fixture/fixtures/kmp-app/gradle.properties
-          # Same KMP fixture and planted bounds as the Android cell; verify reuses TEST_BISECT_EXPECTED_SHA_KMP.
-          - app_id: kmp_ios
-            label: KMP iOS
-            bad_tip: fixture/kmp-app/bad-tip
-            prompt: prompt-kmp-ios.md
-            platform_json_name: test-bisect-kmp-ios.json
-            app_package: com.ariadne.kmp
+          - app_id: ios_native
+            label: Native iOS
+            good_bound: fixture/ios-native-app/good-bound
+            bad_tip: fixture/ios-native-app/bad-tip
+            prompt: prompt-ios-native.md
+            platform_json_name: test-bisect-ios-native.json
+            app_package: com.ariadne.iosnative
             needs_yarn: false
             runs_on: macos-latest
             device_platform: ios
@@ -228,13 +228,6 @@ jobs:
           # Per-app cache-dependency-path must stay in sync with that trusted workflow.
           cache: gradle
           cache-dependency-path: ${{ matrix.gradle_cache_dependency_path }}
-
-      - name: Set up JDK 17 (iOS host)
-        if: matrix.device_platform == 'ios'
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
 
       - name: Enable Corepack (Yarn 4)
         if: matrix.needs_yarn
@@ -340,6 +333,8 @@ jobs:
           PROMPT_TEMPLATE: ${{ steps.paths.outputs.prompt_template }}
           CURSOR_MODEL: ${{ env.CURSOR_MODEL }}
           DEVICE_PLATFORM: ios
+          GOOD_BOUND: ${{ matrix.good_bound }}
+          BAD_BOUND: ${{ matrix.bad_tip }}
         run: bash "${{ steps.paths.outputs.run_agent }}"
 
       - name: Stage agent artifact
@@ -433,7 +428,7 @@ jobs:
           exit 1
 
       - name: Upload bisect logs on failure
-        if: failure()
+        if: failure() && matrix.app_id != 'ios_native'
         uses: actions/upload-artifact@v4
         with:
           name: test-bisect-logs-${{ matrix.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -468,10 +463,10 @@ jobs:
             label: KMP
             platform_json_name: test-bisect-kmp.json
             app_package: com.ariadne.kmp
-          - app_id: kmp_ios
-            label: KMP iOS
-            platform_json_name: test-bisect-kmp-ios.json
-            app_package: com.ariadne.kmp
+          - app_id: ios_native
+            label: Native iOS
+            platform_json_name: test-bisect-ios-native.json
+            app_package: com.ariadne.iosnative
     concurrency:
       group: test-bisect-verify-${{ github.ref }}-${{ matrix.app_id }}
       cancel-in-progress: true
@@ -608,17 +603,16 @@ jobs:
           TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_KMP }}
         run: python3 .github/test-bisect/verify.py
 
-      - name: Verify KMP iOS expected SHA (trusted harness)
-        id: verify_kmp_ios
-        if: matrix.app_id == 'kmp_ios'
+      - name: Verify native iOS expected SHA (trusted harness)
+        id: verify_ios_native
+        if: matrix.app_id == 'ios_native'
         env:
           TEST_BISECT_TRACE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-cursor.stream.jsonl
           TEST_BISECT_CULPRIT_FILE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-culprit.txt
           TEST_BISECT_PLATFORM_JSON: ${{ runner.temp }}/${{ matrix.platform_json_name }}
-          TEST_BISECT_PLATFORM: kmp_ios
+          TEST_BISECT_PLATFORM: ios_native
           TEST_BISECT_APP_PACKAGE: ${{ matrix.app_package }}
-          # Same planted KMP regression as the Android cell; secret stays on verify.
-          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_KMP }}
+          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_IOS_NATIVE }}
         run: python3 .github/test-bisect/verify.py
 
       - name: Stage verify report artifact
@@ -632,7 +626,7 @@ jobs:
           VERIFY_EXPO: ${{ steps.verify_expo.outcome }}
           VERIFY_ANDROID: ${{ steps.verify_android.outcome }}
           VERIFY_KMP: ${{ steps.verify_kmp.outcome }}
-          VERIFY_KMP_IOS: ${{ steps.verify_kmp_ios.outcome }}
+          VERIFY_IOS_NATIVE: ${{ steps.verify_ios_native.outcome }}
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/test-bisect-report"
@@ -644,7 +638,7 @@ jobs:
           case "${APP_ID}" in
             android_native) VERIFY_OUTCOME="${VERIFY_ANDROID}" ;;
             kmp) VERIFY_OUTCOME="${VERIFY_KMP}" ;;
-            kmp_ios) VERIFY_OUTCOME="${VERIFY_KMP_IOS}" ;;
+            ios_native) VERIFY_OUTCOME="${VERIFY_IOS_NATIVE}" ;;
             *) VERIFY_OUTCOME="${VERIFY_EXPO}" ;;
           esac
           export VERIFY_OUTCOME

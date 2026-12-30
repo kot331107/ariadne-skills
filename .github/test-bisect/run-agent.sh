@@ -43,18 +43,38 @@ EOF
 
 PROMPT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/test-bisect-prompt.XXXXXX")"
 export SKILL_DIR FIXTURE_ROOT CULPRIT_FILE
+GOOD_BOUND="${GOOD_BOUND:-}"
+BAD_BOUND="${BAD_BOUND:-}"
+export GOOD_BOUND BAD_BOUND
 python3 - "$PROMPT_TEMPLATE" "$PROMPT_FILE" <<'PY'
 import os
 import pathlib
+import subprocess
 import sys
+
+def rev_parse(repo: str, ref: str) -> str:
+    peeled = ref if ref.endswith("^{commit}") else f"{ref}^{{commit}}"
+    return subprocess.check_output(
+        ["git", "-C", repo, "rev-parse", "--verify", peeled],
+        text=True,
+    ).strip()
 
 template = pathlib.Path(sys.argv[1]).read_text()
 out = pathlib.Path(sys.argv[2])
+fixture_root = os.environ["FIXTURE_ROOT"]
 replacements = {
     "{{SKILL_DIR}}": os.environ["SKILL_DIR"],
-    "{{FIXTURE_ROOT}}": os.environ["FIXTURE_ROOT"],
+    "{{FIXTURE_ROOT}}": fixture_root,
     "{{CULPRIT_FILE}}": os.environ["CULPRIT_FILE"],
 }
+good_bound = (os.environ.get("GOOD_BOUND") or "").strip()
+bad_bound = (os.environ.get("BAD_BOUND") or "").strip()
+if good_bound:
+    replacements["{{GOOD_COMMIT}}"] = rev_parse(fixture_root, good_bound)
+    replacements["{{GOOD_BOUND}}"] = good_bound
+if bad_bound:
+    replacements["{{BAD_COMMIT}}"] = rev_parse(fixture_root, bad_bound)
+    replacements["{{BAD_BOUND}}"] = bad_bound
 text = template
 for key, value in replacements.items():
     text = text.replace(key, value)

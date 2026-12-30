@@ -73,6 +73,12 @@ class ParseIncrementTargetsTests(unittest.TestCase):
         self.assertEqual(len(targets), 1)
         self.assertTrue(targets[0].contains(0.5, 0.825))
 
+    def test_ios_accessibility_button_at_point(self) -> None:
+        blob = 'AXButton "Depth increment" @(0.5,0.663)'
+        targets = verify.parse_increment_targets(blob)
+        self.assertEqual(len(targets), 1)
+        self.assertTrue(targets[0].contains(0.5, 0.663))
+
     def test_compose_view_at_point(self) -> None:
         """Argent Compose trees emit View, not Button, for contentDescription."""
         blob = "\n".join(
@@ -395,16 +401,16 @@ class PublishStatusMatrixTests(unittest.TestCase):
         self.assertIn("Expo/RN", labels)
         self.assertIn("Android native", labels)
         self.assertIn("KMP", labels)
-        self.assertIn("KMP iOS", labels)
+        self.assertIn("Native iOS", labels)
         matrix = publish_status.build_status_matrix(
             android_native="pass",
             expo_rn="fail",
             kmp="pass",
-            kmp_ios="pass",
+            ios_native="pass",
         )
         self.assertEqual(
             matrix,
-            "Android native 🟢 · Expo/RN 🔴 · KMP 🟢 · KMP iOS 🟢",
+            "Android native 🟢 · Expo/RN 🔴 · KMP 🟢 · Native iOS 🟢",
         )
         self.assertNotIn("Expo Go", matrix)
         self.assertNotIn("argent", matrix.lower())
@@ -414,11 +420,11 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="skipped",
             expo_rn="pass",
             kmp="skipped",
-            kmp_ios="skipped",
+            ios_native="skipped",
         )
         self.assertEqual(
             matrix,
-            "Android native ⚪ · Expo/RN 🟢 · KMP ⚪ · KMP iOS ⚪",
+            "Android native ⚪ · Expo/RN 🟢 · KMP ⚪ · Native iOS ⚪",
         )
 
     def test_pending_uses_yellow_circle(self) -> None:
@@ -426,7 +432,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="pending",
             expo_rn="pending",
             kmp="pending",
-            kmp_ios="pending",
+            ios_native="pending",
         )
         self.assertIn("🟡", matrix)
         self.assertIn("Android native", matrix)
@@ -434,7 +440,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="pending",
             expo_rn="pending",
             kmp="pending",
-            kmp_ios="pending",
+            ios_native="pending",
         )
         self.assertIn("#bf8700", svg)
         self.assertIn("Android native", svg)
@@ -445,7 +451,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="pass",
             expo_rn="error",
             kmp="pass",
-            kmp_ios="pass",
+            ios_native="pass",
             run_url="https://example.test/run/1",
         )
         self.assertIn("#2da44e", svg)
@@ -460,7 +466,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="pass",
             expo_rn="fail",
             kmp="pass",
-            kmp_ios="pass",
+            ios_native="pass",
         )
         label_gap = 6.0
         radius = 6.0
@@ -782,10 +788,10 @@ class LoadReportEnvTests(unittest.TestCase):
                 json.dumps({"platform": "kmp", "status": "pass"}),
                 encoding="utf-8",
             )
-            kmp_ios = root / f"test-bisect-report-kmp_ios-{run_id}-1"
-            kmp_ios.mkdir()
-            (root / f"test-bisect-started-kmp_ios-{run_id}-1").mkdir()
-            (kmp_ios / "outcomes-kmp_ios.json").write_text(
+            ios_native = root / f"test-bisect-report-ios_native-{run_id}-1"
+            ios_native.mkdir()
+            (root / f"test-bisect-started-ios_native-{run_id}-1").mkdir()
+            (ios_native / "outcomes-ios_native.json").write_text(
                 json.dumps(
                     {
                         "paths_outcome": "success",
@@ -796,8 +802,8 @@ class LoadReportEnvTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            (kmp_ios / "test-bisect-kmp-ios.json").write_text(
-                json.dumps({"platform": "kmp_ios", "status": "pass"}),
+            (ios_native / "test-bisect-ios-native.json").write_text(
+                json.dumps({"platform": "ios_native", "status": "pass"}),
                 encoding="utf-8",
             )
 
@@ -822,7 +828,7 @@ class LoadReportEnvTests(unittest.TestCase):
             self.assertIn("AGENT_OUTCOME_ANDROID_NATIVE=", text)
             self.assertIn("VERIFY_OUTCOME_ANDROID_NATIVE=failure", text)
             self.assertIn("VERIFY_OUTCOME_KMP=success", text)
-            self.assertIn("VERIFY_OUTCOME_KMP_IOS=success", text)
+            self.assertIn("VERIFY_OUTCOME_IOS_NATIVE=success", text)
             selected = root / "selected" / "test-bisect-expo-rn.json"
             self.assertTrue(selected.is_file())
             kmp_selected = root / "selected" / "test-bisect-kmp.json"
@@ -831,10 +837,10 @@ class LoadReportEnvTests(unittest.TestCase):
                 json.loads(kmp_selected.read_text(encoding="utf-8"))["status"],
                 "pass",
             )
-            kmp_ios_selected = root / "selected" / "test-bisect-kmp-ios.json"
-            self.assertTrue(kmp_ios_selected.is_file())
+            ios_native_selected = root / "selected" / "test-bisect-ios-native.json"
+            self.assertTrue(ios_native_selected.is_file())
             self.assertEqual(
-                json.loads(kmp_ios_selected.read_text(encoding="utf-8"))["status"],
+                json.loads(ios_native_selected.read_text(encoding="utf-8"))["status"],
                 "pass",
             )
 
@@ -1054,8 +1060,8 @@ class VerifySummaryLabelTests(unittest.TestCase):
             "KMP on Android",
         )
         self.assertEqual(
-            verify.platform_summary_label("kmp_ios"),
-            "KMP on iOS",
+            verify.platform_summary_label("ios_native"),
+            "Native iOS on iOS",
         )
 
     def test_write_summary_uses_platform(self) -> None:

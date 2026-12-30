@@ -1,0 +1,240 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		4B1A00012D4E200100A1B2C3 /* iOSNativeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B1A00022D4E200100A1B2C3 /* iOSNativeApp.swift */; };
+		4B1A00032D4E200100A1B2C3 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B1A00042D4E200100A1B2C3 /* HomeView.swift */; };
+		4B1A00052D4E200100A1B2C3 /* DepthHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B1A00062D4E200100A1B2C3 /* DepthHelper.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		4B1A00072D4E200100A1B2C3 /* ios-native-app.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ios-native-app.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		4B1A00022D4E200100A1B2C3 /* iOSNativeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSNativeApp.swift; sourceTree = "<group>"; };
+		4B1A00042D4E200100A1B2C3 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		4B1A00062D4E200100A1B2C3 /* DepthHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthHelper.swift; sourceTree = "<group>"; };
+		4B1A00082D4E200100A1B2C3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		4B1A00092D4E200100A1B2C3 /* Config.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4B1A000A2D4E200100A1B2C3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		4B1A000B2D4E200100A1B2C3 = {
+			isa = PBXGroup;
+			children = (
+				4B1A000C2D4E200100A1B2C3 /* ios-native-app */,
+				4B1A000D2D4E200100A1B2C3 /* Configuration */,
+				4B1A000E2D4E200100A1B2C3 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4B1A000E2D4E200100A1B2C3 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				4B1A00072D4E200100A1B2C3 /* ios-native-app.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4B1A000C2D4E200100A1B2C3 /* ios-native-app */ = {
+			isa = PBXGroup;
+			children = (
+				4B1A00022D4E200100A1B2C3 /* iOSNativeApp.swift */,
+				4B1A00042D4E200100A1B2C3 /* HomeView.swift */,
+				4B1A00062D4E200100A1B2C3 /* DepthHelper.swift */,
+				4B1A00082D4E200100A1B2C3 /* Info.plist */,
+			);
+			path = "ios-native-app";
+			sourceTree = "<group>";
+		};
+		4B1A000D2D4E200100A1B2C3 /* Configuration */ = {
+			isa = PBXGroup;
+			children = (
+				4B1A00092D4E200100A1B2C3 /* Config.xcconfig */,
+			);
+			path = Configuration;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4B1A000F2D4E200100A1B2C3 /* ios-native-app */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4B1A00102D4E200100A1B2C3 /* Build configuration list for PBXNativeTarget "ios-native-app" */;
+			buildPhases = (
+				4B1A00112D4E200100A1B2C3 /* Sources */,
+				4B1A000A2D4E200100A1B2C3 /* Frameworks */,
+				4B1A00122D4E200100A1B2C3 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "ios-native-app";
+			productName = "ios-native-app";
+			productReference = 4B1A00072D4E200100A1B2C3 /* ios-native-app.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4B1A00132D4E200100A1B2C3 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					4B1A000F2D4E200100A1B2C3 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = 4B1A00142D4E200100A1B2C3 /* Build configuration list for PBXProject "ios-native-app" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 4B1A000B2D4E200100A1B2C3;
+			productRefGroup = 4B1A000E2D4E200100A1B2C3 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4B1A000F2D4E200100A1B2C3 /* ios-native-app */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4B1A00122D4E200100A1B2C3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4B1A00112D4E200100A1B2C3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4B1A00012D4E200100A1B2C3 /* iOSNativeApp.swift in Sources */,
+				4B1A00032D4E200100A1B2C3 /* HomeView.swift in Sources */,
+				4B1A00052D4E200100A1B2C3 /* DepthHelper.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		4B1A00152D4E200100A1B2C3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		4B1A00162D4E200100A1B2C3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		4B1A00172D4E200100A1B2C3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4B1A00092D4E200100A1B2C3 /* Config.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "$(TEAM_ID)";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "ios-native-app/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID)";
+				PRODUCT_NAME = "$(APP_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		4B1A00182D4E200100A1B2C3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4B1A00092D4E200100A1B2C3 /* Config.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "$(TEAM_ID)";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "ios-native-app/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID)";
+				PRODUCT_NAME = "$(APP_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4B1A00142D4E200100A1B2C3 /* Build configuration list for PBXProject "ios-native-app" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B1A00152D4E200100A1B2C3 /* Debug */,
+				4B1A00162D4E200100A1B2C3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4B1A00102D4E200100A1B2C3 /* Build configuration list for PBXNativeTarget "ios-native-app" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B1A00172D4E200100A1B2C3 /* Debug */,
+				4B1A00182D4E200100A1B2C3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 4B1A00132D4E200100A1B2C3 /* Project object */;
+}
