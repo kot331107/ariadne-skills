@@ -1,0 +1,317 @@
+name: test-bisect-bisect
+
+# One platform cell of the test-bisect agent run. Callers in test-bisect.yml
+# pass per-app inputs so Re-run failed jobs can restart a single cell.
+on:
+  workflow_call:
+    inputs:
+      app_id:
+        required: true
+        type: string
+      label:
+        required: true
+        type: string
+      bad_tip:
+        required: true
+        type: string
+      prompt:
+        required: true
+        type: string
+      platform_json_name:
+        required: true
+        type: string
+      app_package:
+        required: true
+        type: string
+      needs_yarn:
+        required: true
+        type: boolean
+      runs_on:
+        required: true
+        type: string
+      device_platform:
+        required: true
+        type: string
+      gradle_cache_dependency_path:
+        required: false
+        type: string
+        default: ""
+      good_bound:
+        required: false
+        type: string
+        default: ""
+    secrets:
+      CURSOR_API_KEY:
+        required: true
+
+jobs:
+  bisect:
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 180
+    # Restore caches written on main by warm-test-bisect-gradle-cache.yml; do not save.
+    cache-mode: read
+    # Read-only token while Cursor runs unsandboxed against the skill checkout.
+    # Expected-SHA secrets must NOT be present on this job (agent can rewrite files).
+    permissions:
+      contents: read
+    env:
+      # Composer 2.5 standard speed (not Fast). Unspecified --mode is agent mode.
+      CURSOR_MODEL: "composer-2.5[fast=false]"
+      BAD_TIP: ${{ inputs.bad_tip }}
+
+    steps:
+      - name: Checkout CI harness + skill (merged main)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: workspace
+          persist-credentials: false
+
+      - name: Checkout fixture history at known-bad tip
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.BAD_TIP }}
+          fetch-depth: 0
+          path: fixture
+          persist-credentials: false
+
+      - name: Mark matrix attempt started
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/test-bisect-started"
+          printf '%s\n' '{"started":true}' > "${RUNNER_TEMP}/test-bisect-started/started.json"
+
+      - name: Upload started marker
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-bisect-started-${{ inputs.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/test-bisect-started/
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Set up JDK 17 (Gradle cache)
+        if: inputs.device_platform == 'android'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          # Restore ~/.gradle/caches + wrapper (keys written by warm-test-bisect-gradle-cache).
+          # Per-app cache-dependency-path must stay in sync with that trusted workflow.
+          cache: gradle
+          cache-dependency-path: ${{ inputs.gradle_cache_dependency_path }}
+
+      - name: Enable Corepack (Yarn 4)
+        if: inputs.needs_yarn
+        run: corepack enable
+
+      - name: Install Cursor CLI and Argent
+        run: |
+          curl https://cursor.com/install -fsS | bash
+          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+          echo "${HOME}/.cursor/bin" >> "$GITHUB_PATH"
+          export PATH="${HOME}/.local/bin:${HOME}/.cursor/bin:${PATH}"
+          npm install --global @swmansion/argent@latest
+          if command -v cursor-agent >/dev/null 2>&1; then
+            cursor-agent --version
+          else
+            agent --version
+          fi
+          argent --version
+
+      - name: Enable KVM
+        if: inputs.device_platform == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot iOS simulator
+        if: inputs.device_platform == 'ios'
+        run: |
+          set -euo pipefail
+          UDID="$(
+            python3 - <<'PY'
+          import json, subprocess, sys
+          raw = subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "-j"],
+              text=True,
+          )
+          data = json.loads(raw)
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for device in devices:
+                  name = str(device.get("name") or "")
+                  if device.get("isAvailable") and "iPhone" in name:
+                      print(device["udid"])
+                      raise SystemExit(0)
+          print("no available iPhone simulator", file=sys.stderr)
+          raise SystemExit(1)
+          PY
+          )"
+          xcrun simctl boot "${UDID}" || true
+          xcrun simctl bootstatus "${UDID}" -b
+
+      - name: Prepare agent paths
+        id: paths
+        run: |
+          HARNESS="${GITHUB_WORKSPACE}/workspace/.github/test-bisect"
+          test -d "$HARNESS"
+          test -f "$HARNESS/run-agent.sh"
+          test -f "$HARNESS/verify.py"
+          test -f "$HARNESS/${{ inputs.prompt }}"
+          test -f "$HARNESS/publish-status.py"
+          echo "skill_dir=${GITHUB_WORKSPACE}/workspace/skills/search-first-bad-commit" >> "$GITHUB_OUTPUT"
+          echo "fixture_root=${GITHUB_WORKSPACE}/fixture" >> "$GITHUB_OUTPUT"
+          echo "culprit_file=${RUNNER_TEMP}/test-bisect-culprit.txt" >> "$GITHUB_OUTPUT"
+          echo "trace_file=${RUNNER_TEMP}/test-bisect-cursor.stream.jsonl" >> "$GITHUB_OUTPUT"
+          echo "prompt_template=${HARNESS}/${{ inputs.prompt }}" >> "$GITHUB_OUTPUT"
+          echo "run_agent=${HARNESS}/run-agent.sh" >> "$GITHUB_OUTPUT"
+          chmod +x "${HARNESS}/run-agent.sh"
+
+      - name: Run ${{ inputs.label }} bisect on Android emulator
+        id: agent
+        if: inputs.device_platform == 'android'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          SKILL_DIR: ${{ steps.paths.outputs.skill_dir }}
+          FIXTURE_ROOT: ${{ steps.paths.outputs.fixture_root }}
+          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
+          TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
+          PROMPT_TEMPLATE: ${{ steps.paths.outputs.prompt_template }}
+          CURSOR_MODEL: ${{ env.CURSOR_MODEL }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash "${{ steps.paths.outputs.run_agent }}"
+
+      - name: Run ${{ inputs.label }} bisect on iOS simulator
+        id: agent_ios
+        if: inputs.device_platform == 'ios'
+        continue-on-error: true
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          SKILL_DIR: ${{ steps.paths.outputs.skill_dir }}
+          FIXTURE_ROOT: ${{ steps.paths.outputs.fixture_root }}
+          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
+          TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
+          PROMPT_TEMPLATE: ${{ steps.paths.outputs.prompt_template }}
+          CURSOR_MODEL: ${{ env.CURSOR_MODEL }}
+          DEVICE_PLATFORM: ios
+          GOOD_BOUND: ${{ inputs.good_bound }}
+          BAD_BOUND: ${{ inputs.bad_tip }}
+        run: bash "${{ steps.paths.outputs.run_agent }}"
+
+      - name: Stage agent artifact
+        if: always()
+        env:
+          APP_ID: ${{ inputs.app_id }}
+          APP_PACKAGE: ${{ inputs.app_package }}
+          PLATFORM_JSON_NAME: ${{ inputs.platform_json_name }}
+          PATHS_OUTCOME: ${{ steps.paths.outcome }}
+          AGENT_OUTCOME: ${{ inputs.device_platform == 'ios' && steps.agent_ios.outcome || steps.agent.outcome }}
+          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
+          TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/test-bisect-agent"
+          date -u +%Y-%m-%dT%H:%M:%SZ > "${RUNNER_TEMP}/test-bisect-agent/staged-at.txt"
+          if [[ -n "${TRACE_FILE}" && -f "${TRACE_FILE}" ]]; then
+            cp "${TRACE_FILE}" "${RUNNER_TEMP}/test-bisect-agent/test-bisect-cursor.stream.jsonl"
+          fi
+          if [[ -n "${CULPRIT_FILE}" && -f "${CULPRIT_FILE}" ]]; then
+            cp "${CULPRIT_FILE}" "${RUNNER_TEMP}/test-bisect-agent/test-bisect-culprit.txt"
+          fi
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          app_id = os.environ["APP_ID"]
+          payload = {
+              "app_id": app_id,
+              "app_package": os.environ.get("APP_PACKAGE", ""),
+              "platform_json_name": os.environ.get("PLATFORM_JSON_NAME", ""),
+              "paths_outcome": os.environ.get("PATHS_OUTCOME", ""),
+              "agent_outcome": os.environ.get("AGENT_OUTCOME", ""),
+          }
+          root = Path(os.environ["RUNNER_TEMP"]) / "test-bisect-agent"
+          (root / "agent-meta.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+          (root / f"outcomes-{app_id}.json").write_text(
+              json.dumps(
+                  {
+                      "paths_outcome": payload["paths_outcome"],
+                      "agent_outcome": payload["agent_outcome"],
+                      "verify_outcome": "",
+                  },
+                  indent=2,
+              )
+              + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload agent artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-bisect-agent-${{ inputs.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/test-bisect-agent/
+
+      # continue-on-error lets staging/upload run first; this keeps the job red for a
+      # non-zero CLI exit, a success exit with no culprit, weak Argent evidence, or a
+      # skipped agent (setup fail). Argent evidence is checked here (no expected-SHA
+      # secret) so "Re-run failed jobs" re-runs bisect instead of only verify.
+      - name: Fail job if the agent failed, culprit is missing, or Argent evidence is weak
+        id: agent_gate
+        if: always()
+        env:
+          AGENT_OUTCOME: ${{ inputs.device_platform == 'ios' && steps.agent_ios.outcome || steps.agent.outcome }}
+          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
+          TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
+          APP_PACKAGE: ${{ inputs.app_package }}
+          APP_ID: ${{ inputs.app_id }}
+        run: |
+          set -euo pipefail
+          if [[ "${AGENT_OUTCOME}" == "failure" ]]; then
+            echo "Agent step failed; keeping the job red after staging."
+            exit 1
+          fi
+          if [[ "${AGENT_OUTCOME}" == "success" ]]; then
+            if [[ ! -f "${CULPRIT_FILE}" ]]; then
+              echo "Agent exited successfully but did not write ${CULPRIT_FILE}; keeping the job red after staging."
+              exit 1
+            fi
+            export TEST_BISECT_TRACE="${TRACE_FILE}"
+            export TEST_BISECT_CULPRIT_FILE="${CULPRIT_FILE}"
+            export TEST_BISECT_APP_PACKAGE="${APP_PACKAGE}"
+            export TEST_BISECT_PLATFORM="${APP_ID}"
+            export TEST_BISECT_ARGENT_ONLY=1
+            python3 "${GITHUB_WORKSPACE}/workspace/.github/test-bisect/verify.py"
+            exit 0
+          fi
+          echo "Agent step did not run (outcome=${AGENT_OUTCOME}); keeping the job red after staging."
+          exit 1
+
+      - name: Upload bisect logs on failure
+        if: failure() && inputs.app_id != 'ios_native'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-bisect-logs-${{ inputs.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/test-bisect-cursor.stream.jsonl
+            ${{ runner.temp }}/test-bisect-cursor.stream.jsonl.stderr
+            ${{ runner.temp }}/test-bisect-culprit.txt
+            /tmp/bisect

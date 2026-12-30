@@ -1,0 +1,210 @@
+name: test-bisect-verify
+
+# Trusted verification for one platform cell. Callers map that cell's
+# expected-SHA repository secret onto TEST_BISECT_EXPECTED_SHA so this job
+# never sees another app's SHA.
+on:
+  workflow_call:
+    inputs:
+      app_id:
+        required: true
+        type: string
+      label:
+        required: true
+        type: string
+      platform_json_name:
+        required: true
+        type: string
+      app_package:
+        required: true
+        type: string
+    secrets:
+      TEST_BISECT_EXPECTED_SHA:
+        required: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout CI harness (workflow commit)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download started markers (all attempts)
+        id: download_started
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: test-bisect-started-${{ inputs.app_id }}-${{ github.run_id }}-*
+          merge-multiple: false
+          path: ${{ runner.temp }}/test-bisect-started-artifacts
+
+      - name: Download agent artifacts (all attempts)
+        id: download_agent
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: test-bisect-agent-${{ inputs.app_id }}-${{ github.run_id }}-*
+          merge-multiple: false
+          path: ${{ runner.temp }}/test-bisect-agent-artifacts
+
+      - name: Select agent artifact for this attempt
+        id: select_agent
+        env:
+          APP_ID: ${{ inputs.app_id }}
+          RUN_ID: ${{ github.run_id }}
+          AGENT_ROOT: ${{ runner.temp }}/test-bisect-agent-artifacts
+          STARTED_ROOT: ${{ runner.temp }}/test-bisect-started-artifacts
+          DOWNLOAD_AGENT_OUTCOME: ${{ steps.download_agent.outcome }}
+          DOWNLOAD_STARTED_OUTCOME: ${{ steps.download_started.outcome }}
+          PYTHONPATH: ${{ github.workspace }}/.github/test-bisect
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, sys
+          from pathlib import Path
+
+          import attempt_artifacts
+
+          app_id = os.environ["APP_ID"]
+          run_id = os.environ["RUN_ID"]
+          agent_root = Path(os.environ["AGENT_ROOT"])
+          started_root = Path(os.environ["STARTED_ROOT"])
+          download_agent = (os.environ.get("DOWNLOAD_AGENT_OUTCOME") or "").lower()
+          markers_ok = (os.environ.get("DOWNLOAD_STARTED_OUTCOME") or "").lower() == "success"
+
+          def index(root: Path, kind: str) -> dict[int, Path]:
+              pat = re.compile(
+                  rf"^test-bisect-{kind}-{re.escape(app_id)}-{re.escape(run_id)}-(?P<attempt>\d+)$"
+              )
+              found: dict[int, Path] = {}
+              if not root.is_dir():
+                  return found
+              for child in root.iterdir():
+                  if not child.is_dir():
+                      continue
+                  match = pat.match(child.name)
+                  if match:
+                      found[int(match.group("attempt"))] = child
+              return found
+
+          agents = index(agent_root, "agent")
+          started = index(started_root, "started")
+          out = Path(os.environ["GITHUB_OUTPUT"])
+
+          def fail(message: str) -> None:
+              print(message, file=sys.stderr)
+              with out.open("a", encoding="utf-8") as fh:
+                  fh.write("agent_dir=\n")
+                  fh.write("agent_attempt=\n")
+              raise SystemExit(1)
+
+          agent_attempt, chosen, error = attempt_artifacts.select_matching_started_attempt(
+              started_attempts=started,
+              artifact_attempts=agents,
+              markers_download_ok=markers_ok,
+          )
+          if error or chosen is None or agent_attempt is None:
+              detail = error or "no usable agent artifact"
+              fail(
+                  f"{app_id}: {detail} "
+                  f"(download_started_ok={markers_ok}, download_agent={download_agent or 'unknown'})"
+              )
+
+          print(f"Using agent artifact {chosen} (attempt {agent_attempt})")
+          with out.open("a", encoding="utf-8") as fh:
+              fh.write(f"agent_dir={chosen}\n")
+              fh.write(f"agent_attempt={agent_attempt}\n")
+          PY
+
+      - name: Verify ${{ inputs.label }} expected SHA (trusted harness)
+        id: verify
+        env:
+          TEST_BISECT_TRACE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-cursor.stream.jsonl
+          TEST_BISECT_CULPRIT_FILE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-culprit.txt
+          TEST_BISECT_PLATFORM_JSON: ${{ runner.temp }}/${{ inputs.platform_json_name }}
+          TEST_BISECT_PLATFORM: ${{ inputs.app_id }}
+          TEST_BISECT_APP_PACKAGE: ${{ inputs.app_package }}
+          # Only this cell's secret is mapped onto this name by the caller.
+          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA }}
+        run: python3 .github/test-bisect/verify.py
+
+      - name: Stage verify report artifact
+        if: always()
+        env:
+          APP_ID: ${{ inputs.app_id }}
+          PLATFORM_JSON_NAME: ${{ inputs.platform_json_name }}
+          AGENT_DIR: ${{ steps.select_agent.outputs.agent_dir }}
+          AGENT_ATTEMPT: ${{ steps.select_agent.outputs.agent_attempt }}
+          SELECT_OUTCOME: ${{ steps.select_agent.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/test-bisect-report"
+          date -u +%Y-%m-%dT%H:%M:%SZ > "${RUNNER_TEMP}/test-bisect-report/staged-at.txt"
+          PLATFORM_JSON="${RUNNER_TEMP}/${PLATFORM_JSON_NAME}"
+          if [[ -f "${PLATFORM_JSON}" ]]; then
+            cp "${PLATFORM_JSON}" "${RUNNER_TEMP}/test-bisect-report/${PLATFORM_JSON_NAME}"
+          fi
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          app_id = os.environ["APP_ID"]
+          agent_dir = (os.environ.get("AGENT_DIR") or "").strip()
+          agent_attempt_raw = (os.environ.get("AGENT_ATTEMPT") or "").strip()
+          source_agent_attempt = int(agent_attempt_raw) if agent_attempt_raw.isdigit() else None
+          select_outcome = (os.environ.get("SELECT_OUTCOME") or "").lower()
+          paths_outcome = ""
+          agent_outcome = ""
+          if agent_dir:
+              meta = Path(agent_dir) / f"outcomes-{app_id}.json"
+              if meta.is_file():
+                  data = json.loads(meta.read_text(encoding="utf-8"))
+                  paths_outcome = str(data.get("paths_outcome") or "")
+                  agent_outcome = str(data.get("agent_outcome") or "")
+          verify_outcome = os.environ.get("VERIFY_OUTCOME", "")
+          # Missing/unusable agent artifact must not look like a skipped-but-green verify.
+          if select_outcome == "failure" or not agent_dir:
+              paths_outcome = paths_outcome or "failure"
+              agent_outcome = agent_outcome or "failure"
+              verify_outcome = "failure"
+              platform_path = Path(os.environ["RUNNER_TEMP"]) / "test-bisect-report" / os.environ["PLATFORM_JSON_NAME"]
+              if not platform_path.is_file():
+                  platform_path.write_text(
+                      json.dumps(
+                          {
+                              "platform": app_id,
+                              "status": "fail",
+                              "argent_ok": False,
+                              "sha_ok": False,
+                              "argent_detail": "missing agent artifact for verification",
+                              "reported": None,
+                          },
+                          indent=2,
+                      )
+                      + "\n",
+                      encoding="utf-8",
+                  )
+          payload = {
+              "paths_outcome": paths_outcome,
+              "agent_outcome": agent_outcome,
+              "verify_outcome": verify_outcome,
+              "source_agent_attempt": source_agent_attempt,
+          }
+          root = Path(os.environ["RUNNER_TEMP"]) / "test-bisect-report"
+          (root / f"outcomes-{app_id}.json").write_text(
+              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-bisect-report-${{ inputs.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/test-bisect-report/

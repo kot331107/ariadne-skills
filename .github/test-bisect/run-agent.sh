@@ -95,6 +95,10 @@ echo "Using ${AGENT_BIN} model=${CURSOR_MODEL}"
 
 cd "$FIXTURE_ROOT"
 
+# Keep the full CI prompt off argv. Process listings that include Metro/Expo
+# command text can match a later `pkill -f` and SIGTERM this CLI.
+PROMPT_INSTRUCTION="Read the prompt file at ${PROMPT_FILE} in full and carry out that CI bisect. Follow it exactly."
+
 set +e
 "$AGENT_BIN" \
   --print \
@@ -105,7 +109,7 @@ set +e
   --model "$CURSOR_MODEL" \
   --output-format stream-json \
   -- \
-  "$(cat "$PROMPT_FILE")" \
+  "$PROMPT_INSTRUCTION" \
   >"$TRACE_FILE" \
   2>"${TRACE_FILE}.stderr"
 agent_status=$?

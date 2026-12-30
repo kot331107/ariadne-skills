@@ -11,6 +11,8 @@ on:
       - "skills/search-first-bad-commit/**"
       - ".github/test-bisect/**"
       - ".github/workflows/test-bisect.yml"
+      - ".github/workflows/test-bisect-bisect.yml"
+      - ".github/workflows/test-bisect-verify.yml"
 
 jobs:
   require_merged_pr:
@@ -167,602 +169,203 @@ jobs:
             commit -m "Mark test-bisect status pending."
           git -C "${WORK}" push "${REMOTE}" HEAD:test-bisect-status
 
-  bisect:
+  # Per-app cells so "Re-run failed jobs" restarts only the failed platform.
+  bisect_expo_rn:
+    name: bisect (expo_rn, Expo Development Build)
     needs: [require_merged_pr]
     if: needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
-    runs-on: ${{ matrix.runs_on }}
-    timeout-minutes: 180
-    # Restore caches written on main by warm-test-bisect-gradle-cache.yml; do not save.
+    permissions:
+      contents: read
     cache-mode: read
-    # Read-only token while Cursor runs unsandboxed against the skill checkout.
-    # Expected-SHA secrets must NOT be present on this job (agent can rewrite files).
+    concurrency:
+      group: test-bisect-${{ github.ref }}-expo_rn
+      cancel-in-progress: true
+    uses: ./.github/workflows/test-bisect-bisect.yml
+    secrets:
+      CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+    with:
+      app_id: expo_rn
+      label: Expo Development Build
+      bad_tip: fixture/expo-app/bad-tip
+      prompt: prompt-expo-dev-build.md
+      platform_json_name: test-bisect-expo-rn.json
+      app_package: com.ariadne.expoapp
+      needs_yarn: true
+      runs_on: ubuntu-latest
+      device_platform: android
+      # android/ is CNG/gitignored — key off JS lockfiles (Gradle deps track Expo/RN).
+      gradle_cache_dependency_path: |
+        fixture/fixtures/expo-app/package.json
+        fixture/fixtures/expo-app/yarn.lock
+
+  bisect_android_native:
+    name: bisect (android_native, Android native)
+    needs: [require_merged_pr]
+    if: needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - app_id: expo_rn
-            label: Expo Development Build
-            bad_tip: fixture/expo-app/bad-tip
-            prompt: prompt-expo-dev-build.md
-            platform_json_name: test-bisect-expo-rn.json
-            app_package: com.ariadne.expoapp
-            needs_yarn: true
-            runs_on: ubuntu-latest
-            device_platform: android
-            # android/ is CNG/gitignored — key off JS lockfiles (Gradle deps track Expo/RN).
-            gradle_cache_dependency_path: |
-              fixture/fixtures/expo-app/package.json
-              fixture/fixtures/expo-app/yarn.lock
-          - app_id: android_native
-            label: Android native
-            # Durable tag (survives squash/rebase + branch delete). Points at the sown bad tip.
-            bad_tip: fixture/android-native-app/bad-tip
-            prompt: prompt-android-native.md
-            platform_json_name: test-bisect-android-native.json
-            app_package: com.ariadne.androidnative
-            needs_yarn: false
-            runs_on: ubuntu-latest
-            device_platform: android
-            gradle_cache_dependency_path: |
-              fixture/fixtures/android-native-app/**/*.gradle*
-              fixture/fixtures/android-native-app/**/gradle-wrapper.properties
-              fixture/fixtures/android-native-app/gradle.properties
-          - app_id: kmp
-            label: KMP
-            bad_tip: fixture/kmp-app/bad-tip
-            prompt: prompt-kmp.md
-            platform_json_name: test-bisect-kmp.json
-            app_package: com.ariadne.kmp
-            needs_yarn: false
-            runs_on: ubuntu-latest
-            device_platform: android
-            gradle_cache_dependency_path: |
-              fixture/fixtures/kmp-app/**/*.gradle*
-              fixture/fixtures/kmp-app/**/gradle-wrapper.properties
-              fixture/fixtures/kmp-app/gradle.properties
-          - app_id: ios_native
-            label: Native iOS
-            good_bound: fixture/ios-native-app/good-bound
-            bad_tip: fixture/ios-native-app/bad-tip
-            prompt: prompt-ios-native.md
-            platform_json_name: test-bisect-ios-native.json
-            app_package: com.ariadne.iosnative
-            needs_yarn: false
-            runs_on: macos-latest
-            device_platform: ios
+    cache-mode: read
     concurrency:
-      group: test-bisect-${{ github.ref }}-${{ matrix.app_id }}
+      group: test-bisect-${{ github.ref }}-android_native
       cancel-in-progress: true
-    env:
-      # Composer 2.5 standard speed (not Fast). Unspecified --mode is agent mode.
-      CURSOR_MODEL: "composer-2.5[fast=false]"
-      BAD_TIP: ${{ matrix.bad_tip }}
+    uses: ./.github/workflows/test-bisect-bisect.yml
+    secrets:
+      CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+    with:
+      app_id: android_native
+      label: Android native
+      # Durable tag (survives squash/rebase + branch delete). Points at the sown bad tip.
+      bad_tip: fixture/android-native-app/bad-tip
+      prompt: prompt-android-native.md
+      platform_json_name: test-bisect-android-native.json
+      app_package: com.ariadne.androidnative
+      needs_yarn: false
+      runs_on: ubuntu-latest
+      device_platform: android
+      gradle_cache_dependency_path: |
+        fixture/fixtures/android-native-app/**/*.gradle*
+        fixture/fixtures/android-native-app/**/gradle-wrapper.properties
+        fixture/fixtures/android-native-app/gradle.properties
 
-    steps:
-      - name: Checkout CI harness + skill (merged main)
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          path: workspace
-          persist-credentials: false
+  bisect_kmp:
+    name: bisect (kmp, KMP)
+    needs: [require_merged_pr]
+    if: needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    cache-mode: read
+    concurrency:
+      group: test-bisect-${{ github.ref }}-kmp
+      cancel-in-progress: true
+    uses: ./.github/workflows/test-bisect-bisect.yml
+    secrets:
+      CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+    with:
+      app_id: kmp
+      label: KMP
+      bad_tip: fixture/kmp-app/bad-tip
+      prompt: prompt-kmp.md
+      platform_json_name: test-bisect-kmp.json
+      app_package: com.ariadne.kmp
+      needs_yarn: false
+      runs_on: ubuntu-latest
+      device_platform: android
+      gradle_cache_dependency_path: |
+        fixture/fixtures/kmp-app/**/*.gradle*
+        fixture/fixtures/kmp-app/**/gradle-wrapper.properties
+        fixture/fixtures/kmp-app/gradle.properties
 
-      - name: Checkout fixture history at known-bad tip
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ env.BAD_TIP }}
-          fetch-depth: 0
-          path: fixture
-          persist-credentials: false
+  bisect_ios_native:
+    name: bisect (ios_native, Native iOS)
+    needs: [require_merged_pr]
+    if: needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    cache-mode: read
+    concurrency:
+      group: test-bisect-${{ github.ref }}-ios_native
+      cancel-in-progress: true
+    uses: ./.github/workflows/test-bisect-bisect.yml
+    secrets:
+      CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+    with:
+      app_id: ios_native
+      label: Native iOS
+      good_bound: fixture/ios-native-app/good-bound
+      bad_tip: fixture/ios-native-app/bad-tip
+      prompt: prompt-ios-native.md
+      platform_json_name: test-bisect-ios-native.json
+      app_package: com.ariadne.iosnative
+      needs_yarn: false
+      runs_on: macos-latest
+      device_platform: ios
 
-      - name: Mark matrix attempt started
-        if: always()
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/test-bisect-started"
-          printf '%s\n' '{"started":true}' > "${RUNNER_TEMP}/test-bisect-started/started.json"
-
-      - name: Upload started marker
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-bisect-started-${{ matrix.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
-          if-no-files-found: warn
-          path: ${{ runner.temp }}/test-bisect-started/
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: "22"
-
-      - name: Set up JDK 17 (Gradle cache)
-        if: matrix.device_platform == 'android'
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-          # Restore ~/.gradle/caches + wrapper (keys written by warm-test-bisect-gradle-cache).
-          # Per-app cache-dependency-path must stay in sync with that trusted workflow.
-          cache: gradle
-          cache-dependency-path: ${{ matrix.gradle_cache_dependency_path }}
-
-      - name: Enable Corepack (Yarn 4)
-        if: matrix.needs_yarn
-        run: corepack enable
-
-      - name: Install Cursor CLI and Argent
-        run: |
-          curl https://cursor.com/install -fsS | bash
-          echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
-          echo "${HOME}/.cursor/bin" >> "$GITHUB_PATH"
-          export PATH="${HOME}/.local/bin:${HOME}/.cursor/bin:${PATH}"
-          npm install --global @swmansion/argent@latest
-          if command -v cursor-agent >/dev/null 2>&1; then
-            cursor-agent --version
-          else
-            agent --version
-          fi
-          argent --version
-
-      - name: Enable KVM
-        if: matrix.device_platform == 'android'
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Boot iOS simulator
-        if: matrix.device_platform == 'ios'
-        run: |
-          set -euo pipefail
-          UDID="$(
-            python3 - <<'PY'
-          import json, subprocess, sys
-          raw = subprocess.check_output(
-              ["xcrun", "simctl", "list", "devices", "available", "-j"],
-              text=True,
-          )
-          data = json.loads(raw)
-          for runtime, devices in data.get("devices", {}).items():
-              if "iOS" not in runtime:
-                  continue
-              for device in devices:
-                  name = str(device.get("name") or "")
-                  if device.get("isAvailable") and "iPhone" in name:
-                      print(device["udid"])
-                      raise SystemExit(0)
-          print("no available iPhone simulator", file=sys.stderr)
-          raise SystemExit(1)
-          PY
-          )"
-          xcrun simctl boot "${UDID}" || true
-          xcrun simctl bootstatus "${UDID}" -b
-
-      - name: Prepare agent paths
-        id: paths
-        run: |
-          HARNESS="${GITHUB_WORKSPACE}/workspace/.github/test-bisect"
-          test -d "$HARNESS"
-          test -f "$HARNESS/run-agent.sh"
-          test -f "$HARNESS/verify.py"
-          test -f "$HARNESS/${{ matrix.prompt }}"
-          test -f "$HARNESS/publish-status.py"
-          echo "skill_dir=${GITHUB_WORKSPACE}/workspace/skills/search-first-bad-commit" >> "$GITHUB_OUTPUT"
-          echo "fixture_root=${GITHUB_WORKSPACE}/fixture" >> "$GITHUB_OUTPUT"
-          echo "culprit_file=${RUNNER_TEMP}/test-bisect-culprit.txt" >> "$GITHUB_OUTPUT"
-          echo "trace_file=${RUNNER_TEMP}/test-bisect-cursor.stream.jsonl" >> "$GITHUB_OUTPUT"
-          echo "prompt_template=${HARNESS}/${{ matrix.prompt }}" >> "$GITHUB_OUTPUT"
-          echo "run_agent=${HARNESS}/run-agent.sh" >> "$GITHUB_OUTPUT"
-          chmod +x "${HARNESS}/run-agent.sh"
-
-      - name: Run ${{ matrix.label }} bisect on Android emulator
-        id: agent
-        if: matrix.device_platform == 'android'
-        continue-on-error: true
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
-          SKILL_DIR: ${{ steps.paths.outputs.skill_dir }}
-          FIXTURE_ROOT: ${{ steps.paths.outputs.fixture_root }}
-          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
-          TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
-          PROMPT_TEMPLATE: ${{ steps.paths.outputs.prompt_template }}
-          CURSOR_MODEL: ${{ env.CURSOR_MODEL }}
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash "${{ steps.paths.outputs.run_agent }}"
-
-      - name: Run ${{ matrix.label }} bisect on iOS simulator
-        id: agent_ios
-        if: matrix.device_platform == 'ios'
-        continue-on-error: true
-        env:
-          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
-          SKILL_DIR: ${{ steps.paths.outputs.skill_dir }}
-          FIXTURE_ROOT: ${{ steps.paths.outputs.fixture_root }}
-          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
-          TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
-          PROMPT_TEMPLATE: ${{ steps.paths.outputs.prompt_template }}
-          CURSOR_MODEL: ${{ env.CURSOR_MODEL }}
-          DEVICE_PLATFORM: ios
-          GOOD_BOUND: ${{ matrix.good_bound }}
-          BAD_BOUND: ${{ matrix.bad_tip }}
-        run: bash "${{ steps.paths.outputs.run_agent }}"
-
-      - name: Stage agent artifact
-        if: always()
-        env:
-          APP_ID: ${{ matrix.app_id }}
-          APP_PACKAGE: ${{ matrix.app_package }}
-          PLATFORM_JSON_NAME: ${{ matrix.platform_json_name }}
-          PATHS_OUTCOME: ${{ steps.paths.outcome }}
-          AGENT_OUTCOME: ${{ matrix.device_platform == 'ios' && steps.agent_ios.outcome || steps.agent.outcome }}
-          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
-          TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/test-bisect-agent"
-          date -u +%Y-%m-%dT%H:%M:%SZ > "${RUNNER_TEMP}/test-bisect-agent/staged-at.txt"
-          if [[ -n "${TRACE_FILE}" && -f "${TRACE_FILE}" ]]; then
-            cp "${TRACE_FILE}" "${RUNNER_TEMP}/test-bisect-agent/test-bisect-cursor.stream.jsonl"
-          fi
-          if [[ -n "${CULPRIT_FILE}" && -f "${CULPRIT_FILE}" ]]; then
-            cp "${CULPRIT_FILE}" "${RUNNER_TEMP}/test-bisect-agent/test-bisect-culprit.txt"
-          fi
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          app_id = os.environ["APP_ID"]
-          payload = {
-              "app_id": app_id,
-              "app_package": os.environ.get("APP_PACKAGE", ""),
-              "platform_json_name": os.environ.get("PLATFORM_JSON_NAME", ""),
-              "paths_outcome": os.environ.get("PATHS_OUTCOME", ""),
-              "agent_outcome": os.environ.get("AGENT_OUTCOME", ""),
-          }
-          root = Path(os.environ["RUNNER_TEMP"]) / "test-bisect-agent"
-          (root / "agent-meta.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-          (root / f"outcomes-{app_id}.json").write_text(
-              json.dumps(
-                  {
-                      "paths_outcome": payload["paths_outcome"],
-                      "agent_outcome": payload["agent_outcome"],
-                      "verify_outcome": "",
-                  },
-                  indent=2,
-              )
-              + "\n",
-              encoding="utf-8",
-          )
-          PY
-
-      - name: Upload agent artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-bisect-agent-${{ matrix.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
-          if-no-files-found: warn
-          path: ${{ runner.temp }}/test-bisect-agent/
-
-      # continue-on-error lets staging/upload run first; this keeps the job red for a
-      # non-zero CLI exit, a success exit with no culprit, weak Argent evidence, or a
-      # skipped agent (setup fail). Argent evidence is checked here (no expected-SHA
-      # secret) so "Re-run failed jobs" re-runs bisect instead of only verify.
-      - name: Fail job if the agent failed, culprit is missing, or Argent evidence is weak
-        id: agent_gate
-        if: always()
-        env:
-          AGENT_OUTCOME: ${{ matrix.device_platform == 'ios' && steps.agent_ios.outcome || steps.agent.outcome }}
-          CULPRIT_FILE: ${{ steps.paths.outputs.culprit_file }}
-          TRACE_FILE: ${{ steps.paths.outputs.trace_file }}
-          APP_PACKAGE: ${{ matrix.app_package }}
-          APP_ID: ${{ matrix.app_id }}
-        run: |
-          set -euo pipefail
-          if [[ "${AGENT_OUTCOME}" == "failure" ]]; then
-            echo "Agent step failed; keeping the job red after staging."
-            exit 1
-          fi
-          if [[ "${AGENT_OUTCOME}" == "success" ]]; then
-            if [[ ! -f "${CULPRIT_FILE}" ]]; then
-              echo "Agent exited successfully but did not write ${CULPRIT_FILE}; keeping the job red after staging."
-              exit 1
-            fi
-            export TEST_BISECT_TRACE="${TRACE_FILE}"
-            export TEST_BISECT_CULPRIT_FILE="${CULPRIT_FILE}"
-            export TEST_BISECT_APP_PACKAGE="${APP_PACKAGE}"
-            export TEST_BISECT_PLATFORM="${APP_ID}"
-            export TEST_BISECT_ARGENT_ONLY=1
-            python3 "${GITHUB_WORKSPACE}/workspace/.github/test-bisect/verify.py"
-            exit 0
-          fi
-          echo "Agent step did not run (outcome=${AGENT_OUTCOME}); keeping the job red after staging."
-          exit 1
-
-      - name: Upload bisect logs on failure
-        if: failure() && matrix.app_id != 'ios_native'
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-bisect-logs-${{ matrix.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
-          if-no-files-found: warn
-          path: |
-            ${{ runner.temp }}/test-bisect-cursor.stream.jsonl
-            ${{ runner.temp }}/test-bisect-cursor.stream.jsonl.stderr
-            ${{ runner.temp }}/test-bisect-culprit.txt
-            /tmp/bisect
-
-  # Trusted verification: harness from workflow commit only; one expected-SHA secret per cell.
-  # Never run on the same runner filesystem as the unsandboxed agent.
-  verify:
-    needs: [require_merged_pr, bisect]
+  verify_expo_rn:
+    name: verify (expo_rn, Expo Development Build)
+    needs: [require_merged_pr, bisect_expo_rn]
     if: always() && needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - app_id: expo_rn
-            label: Expo Development Build
-            platform_json_name: test-bisect-expo-rn.json
-            app_package: com.ariadne.expoapp
-          - app_id: android_native
-            label: Android native
-            platform_json_name: test-bisect-android-native.json
-            app_package: com.ariadne.androidnative
-          - app_id: kmp
-            label: KMP
-            platform_json_name: test-bisect-kmp.json
-            app_package: com.ariadne.kmp
-          - app_id: ios_native
-            label: Native iOS
-            platform_json_name: test-bisect-ios-native.json
-            app_package: com.ariadne.iosnative
     concurrency:
-      group: test-bisect-verify-${{ github.ref }}-${{ matrix.app_id }}
+      group: test-bisect-verify-${{ github.ref }}-expo_rn
       cancel-in-progress: true
-    steps:
-      - name: Checkout CI harness (workflow commit)
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
+    uses: ./.github/workflows/test-bisect-verify.yml
+    secrets:
+      TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA }}
+    with:
+      app_id: expo_rn
+      label: Expo Development Build
+      platform_json_name: test-bisect-expo-rn.json
+      app_package: com.ariadne.expoapp
 
-      - name: Download started markers (all attempts)
-        id: download_started
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          pattern: test-bisect-started-${{ matrix.app_id }}-${{ github.run_id }}-*
-          merge-multiple: false
-          path: ${{ runner.temp }}/test-bisect-started-artifacts
+  verify_android_native:
+    name: verify (android_native, Android native)
+    needs: [require_merged_pr, bisect_android_native]
+    if: always() && needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    concurrency:
+      group: test-bisect-verify-${{ github.ref }}-android_native
+      cancel-in-progress: true
+    uses: ./.github/workflows/test-bisect-verify.yml
+    secrets:
+      TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE }}
+    with:
+      app_id: android_native
+      label: Android native
+      platform_json_name: test-bisect-android-native.json
+      app_package: com.ariadne.androidnative
 
-      - name: Download agent artifacts (all attempts)
-        id: download_agent
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          pattern: test-bisect-agent-${{ matrix.app_id }}-${{ github.run_id }}-*
-          merge-multiple: false
-          path: ${{ runner.temp }}/test-bisect-agent-artifacts
+  verify_kmp:
+    name: verify (kmp, KMP)
+    needs: [require_merged_pr, bisect_kmp]
+    if: always() && needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    concurrency:
+      group: test-bisect-verify-${{ github.ref }}-kmp
+      cancel-in-progress: true
+    uses: ./.github/workflows/test-bisect-verify.yml
+    secrets:
+      TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_KMP }}
+    with:
+      app_id: kmp
+      label: KMP
+      platform_json_name: test-bisect-kmp.json
+      app_package: com.ariadne.kmp
 
-      - name: Select agent artifact for this attempt
-        id: select_agent
-        env:
-          APP_ID: ${{ matrix.app_id }}
-          RUN_ID: ${{ github.run_id }}
-          AGENT_ROOT: ${{ runner.temp }}/test-bisect-agent-artifacts
-          STARTED_ROOT: ${{ runner.temp }}/test-bisect-started-artifacts
-          DOWNLOAD_AGENT_OUTCOME: ${{ steps.download_agent.outcome }}
-          DOWNLOAD_STARTED_OUTCOME: ${{ steps.download_started.outcome }}
-          PYTHONPATH: ${{ github.workspace }}/.github/test-bisect
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os, re, sys
-          from pathlib import Path
-
-          import attempt_artifacts
-
-          app_id = os.environ["APP_ID"]
-          run_id = os.environ["RUN_ID"]
-          agent_root = Path(os.environ["AGENT_ROOT"])
-          started_root = Path(os.environ["STARTED_ROOT"])
-          download_agent = (os.environ.get("DOWNLOAD_AGENT_OUTCOME") or "").lower()
-          markers_ok = (os.environ.get("DOWNLOAD_STARTED_OUTCOME") or "").lower() == "success"
-
-          def index(root: Path, kind: str) -> dict[int, Path]:
-              pat = re.compile(
-                  rf"^test-bisect-{kind}-{re.escape(app_id)}-{re.escape(run_id)}-(?P<attempt>\d+)$"
-              )
-              found: dict[int, Path] = {}
-              if not root.is_dir():
-                  return found
-              for child in root.iterdir():
-                  if not child.is_dir():
-                      continue
-                  match = pat.match(child.name)
-                  if match:
-                      found[int(match.group("attempt"))] = child
-              return found
-
-          agents = index(agent_root, "agent")
-          started = index(started_root, "started")
-          out = Path(os.environ["GITHUB_OUTPUT"])
-
-          def fail(message: str) -> None:
-              print(message, file=sys.stderr)
-              with out.open("a", encoding="utf-8") as fh:
-                  fh.write("agent_dir=\n")
-                  fh.write("agent_attempt=\n")
-              raise SystemExit(1)
-
-          agent_attempt, chosen, error = attempt_artifacts.select_matching_started_attempt(
-              started_attempts=started,
-              artifact_attempts=agents,
-              markers_download_ok=markers_ok,
-          )
-          if error or chosen is None or agent_attempt is None:
-              detail = error or "no usable agent artifact"
-              fail(
-                  f"{app_id}: {detail} "
-                  f"(download_started_ok={markers_ok}, download_agent={download_agent or 'unknown'})"
-              )
-
-          print(f"Using agent artifact {chosen} (attempt {agent_attempt})")
-          with out.open("a", encoding="utf-8") as fh:
-              fh.write(f"agent_dir={chosen}\n")
-              fh.write(f"agent_attempt={agent_attempt}\n")
-          PY
-
-      - name: Verify Expo expected SHA (trusted harness)
-        id: verify_expo
-        if: matrix.app_id == 'expo_rn'
-        env:
-          TEST_BISECT_TRACE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-cursor.stream.jsonl
-          TEST_BISECT_CULPRIT_FILE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-culprit.txt
-          TEST_BISECT_PLATFORM_JSON: ${{ runner.temp }}/${{ matrix.platform_json_name }}
-          TEST_BISECT_PLATFORM: expo_rn
-          TEST_BISECT_APP_PACKAGE: ${{ matrix.app_package }}
-          # Only this cell's secret is present on this step.
-          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA }}
-        run: python3 .github/test-bisect/verify.py
-
-      - name: Verify Android native expected SHA (trusted harness)
-        id: verify_android
-        if: matrix.app_id == 'android_native'
-        env:
-          TEST_BISECT_TRACE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-cursor.stream.jsonl
-          TEST_BISECT_CULPRIT_FILE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-culprit.txt
-          TEST_BISECT_PLATFORM_JSON: ${{ runner.temp }}/${{ matrix.platform_json_name }}
-          TEST_BISECT_PLATFORM: android_native
-          TEST_BISECT_APP_PACKAGE: ${{ matrix.app_package }}
-          # Only this cell's secret is present on this step.
-          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE }}
-        run: python3 .github/test-bisect/verify.py
-
-      - name: Verify KMP expected SHA (trusted harness)
-        id: verify_kmp
-        if: matrix.app_id == 'kmp'
-        env:
-          TEST_BISECT_TRACE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-cursor.stream.jsonl
-          TEST_BISECT_CULPRIT_FILE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-culprit.txt
-          TEST_BISECT_PLATFORM_JSON: ${{ runner.temp }}/${{ matrix.platform_json_name }}
-          TEST_BISECT_PLATFORM: kmp
-          TEST_BISECT_APP_PACKAGE: ${{ matrix.app_package }}
-          # Only this cell's secret is present on this step.
-          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_KMP }}
-        run: python3 .github/test-bisect/verify.py
-
-      - name: Verify native iOS expected SHA (trusted harness)
-        id: verify_ios_native
-        if: matrix.app_id == 'ios_native'
-        env:
-          TEST_BISECT_TRACE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-cursor.stream.jsonl
-          TEST_BISECT_CULPRIT_FILE: ${{ steps.select_agent.outputs.agent_dir }}/test-bisect-culprit.txt
-          TEST_BISECT_PLATFORM_JSON: ${{ runner.temp }}/${{ matrix.platform_json_name }}
-          TEST_BISECT_PLATFORM: ios_native
-          TEST_BISECT_APP_PACKAGE: ${{ matrix.app_package }}
-          TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_IOS_NATIVE }}
-        run: python3 .github/test-bisect/verify.py
-
-      - name: Stage verify report artifact
-        if: always()
-        env:
-          APP_ID: ${{ matrix.app_id }}
-          PLATFORM_JSON_NAME: ${{ matrix.platform_json_name }}
-          AGENT_DIR: ${{ steps.select_agent.outputs.agent_dir }}
-          AGENT_ATTEMPT: ${{ steps.select_agent.outputs.agent_attempt }}
-          SELECT_OUTCOME: ${{ steps.select_agent.outcome }}
-          VERIFY_EXPO: ${{ steps.verify_expo.outcome }}
-          VERIFY_ANDROID: ${{ steps.verify_android.outcome }}
-          VERIFY_KMP: ${{ steps.verify_kmp.outcome }}
-          VERIFY_IOS_NATIVE: ${{ steps.verify_ios_native.outcome }}
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/test-bisect-report"
-          date -u +%Y-%m-%dT%H:%M:%SZ > "${RUNNER_TEMP}/test-bisect-report/staged-at.txt"
-          PLATFORM_JSON="${RUNNER_TEMP}/${PLATFORM_JSON_NAME}"
-          if [[ -f "${PLATFORM_JSON}" ]]; then
-            cp "${PLATFORM_JSON}" "${RUNNER_TEMP}/test-bisect-report/${PLATFORM_JSON_NAME}"
-          fi
-          case "${APP_ID}" in
-            android_native) VERIFY_OUTCOME="${VERIFY_ANDROID}" ;;
-            kmp) VERIFY_OUTCOME="${VERIFY_KMP}" ;;
-            ios_native) VERIFY_OUTCOME="${VERIFY_IOS_NATIVE}" ;;
-            *) VERIFY_OUTCOME="${VERIFY_EXPO}" ;;
-          esac
-          export VERIFY_OUTCOME
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          app_id = os.environ["APP_ID"]
-          agent_dir = (os.environ.get("AGENT_DIR") or "").strip()
-          agent_attempt_raw = (os.environ.get("AGENT_ATTEMPT") or "").strip()
-          source_agent_attempt = int(agent_attempt_raw) if agent_attempt_raw.isdigit() else None
-          select_outcome = (os.environ.get("SELECT_OUTCOME") or "").lower()
-          paths_outcome = ""
-          agent_outcome = ""
-          if agent_dir:
-              meta = Path(agent_dir) / f"outcomes-{app_id}.json"
-              if meta.is_file():
-                  data = json.loads(meta.read_text(encoding="utf-8"))
-                  paths_outcome = str(data.get("paths_outcome") or "")
-                  agent_outcome = str(data.get("agent_outcome") or "")
-          verify_outcome = os.environ.get("VERIFY_OUTCOME", "")
-          # Missing/unusable agent artifact must not look like a skipped-but-green verify.
-          if select_outcome == "failure" or not agent_dir:
-              paths_outcome = paths_outcome or "failure"
-              agent_outcome = agent_outcome or "failure"
-              verify_outcome = "failure"
-              platform_path = Path(os.environ["RUNNER_TEMP"]) / "test-bisect-report" / os.environ["PLATFORM_JSON_NAME"]
-              if not platform_path.is_file():
-                  platform_path.write_text(
-                      json.dumps(
-                          {
-                              "platform": app_id,
-                              "status": "fail",
-                              "argent_ok": False,
-                              "sha_ok": False,
-                              "argent_detail": "missing agent artifact for verification",
-                              "reported": None,
-                          },
-                          indent=2,
-                      )
-                      + "\n",
-                      encoding="utf-8",
-                  )
-          payload = {
-              "paths_outcome": paths_outcome,
-              "agent_outcome": agent_outcome,
-              "verify_outcome": verify_outcome,
-              "source_agent_attempt": source_agent_attempt,
-          }
-          root = Path(os.environ["RUNNER_TEMP"]) / "test-bisect-report"
-          (root / f"outcomes-{app_id}.json").write_text(
-              json.dumps(payload, indent=2) + "\n", encoding="utf-8"
-          )
-          PY
-
-      - name: Upload report artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-bisect-report-${{ matrix.app_id }}-${{ github.run_id }}-${{ github.run_attempt }}
-          if-no-files-found: warn
-          path: ${{ runner.temp }}/test-bisect-report/
+  verify_ios_native:
+    name: verify (ios_native, Native iOS)
+    needs: [require_merged_pr, bisect_ios_native]
+    if: always() && needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    concurrency:
+      group: test-bisect-verify-${{ github.ref }}-ios_native
+      cancel-in-progress: true
+    uses: ./.github/workflows/test-bisect-verify.yml
+    secrets:
+      TEST_BISECT_EXPECTED_SHA: ${{ secrets.TEST_BISECT_EXPECTED_SHA_IOS_NATIVE }}
+    with:
+      app_id: ios_native
+      label: Native iOS
+      platform_json_name: test-bisect-ios-native.json
+      app_package: com.ariadne.iosnative
 
   report:
     # needs mark_running so pending publish finishes before finals;
     # always() keeps report alive when bisect/verify fail on main.
-    needs: [require_merged_pr, bisect, verify, mark_running]
+    needs:
+      - require_merged_pr
+      - mark_running
+      - bisect_expo_rn
+      - bisect_android_native
+      - bisect_kmp
+      - bisect_ios_native
+      - verify_expo_rn
+      - verify_android_native
+      - verify_kmp
+      - verify_ios_native
     if: always() && needs.require_merged_pr.outputs.ok == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Publishes matrix.svg to the unprotected test-bisect-status branch (never main).
