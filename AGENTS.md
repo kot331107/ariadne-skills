@@ -1,7 +1,7 @@
 # ariadne-skills
 
 - `skills/` holds publishable skills. For `search-first-bad-commit`, bump `metadata.version` in `SKILL.md` (quoted SemVer `x.y.z`) whenever that skill's body or bundled `references/` change.
-- `fixtures/` holds test apps used to exercise skills (`fixtures/expo-app/`, `fixtures/android-native-app/`).
+- `fixtures/` holds test apps used to exercise skills (`fixtures/expo-app/`, `fixtures/android-native-app/`, `fixtures/ios-native-app/`).
 
 ## Git
 
@@ -32,7 +32,7 @@ Use **one repository secret per fixture/app**, not a single multi-hash blob:
 
 | Pattern | Example |
 | --- | --- |
-| `TEST_BISECT_EXPECTED_SHA_<APP>` | `TEST_BISECT_EXPECTED_SHA` (Expo Development Build), `TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE` (Android native Compose) |
+| `TEST_BISECT_EXPECTED_SHA_<APP>` | `TEST_BISECT_EXPECTED_SHA` (Expo Development Build), `TEST_BISECT_EXPECTED_SHA_ANDROID_NATIVE` (Android native Compose), `TEST_BISECT_EXPECTED_SHA_IOS_NATIVE` (native SwiftUI iOS) |
 
 **Why not one JSON collection of all hashes:** a shared secret is harder to rotate per app, easier to mis-key in the workflow, and couples unrelated fixtures. One secret per app matches the existing Expo Development Build setup and keeps each matrix cell’s wiring obvious.
 

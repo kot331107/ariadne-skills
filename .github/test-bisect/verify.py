@@ -641,7 +641,7 @@ def read_reported_sha(path: Path) -> tuple[str | None, str]:
         return None, f"missing culprit file: {path}"
     text = path.read_text().strip()
     if not SHA_RE.fullmatch(text):
-        return None, f"culprit file is not a 40-char lowercase SHA: {text!r}"
+        return None, "culprit file is not a 40-char lowercase SHA"
     return text, "ok"
 
 
@@ -649,7 +649,7 @@ PLATFORM_SUMMARY_LABELS = {
     "expo_rn": "Expo Development Build on Android",
     "android_native": "Android native on Android",
     "kmp": "KMP on Android",
-    "kmp_ios": "KMP on iOS",
+    "ios_native": "Native iOS on iOS",
 }
 
 
@@ -666,12 +666,15 @@ def write_summary(
     reported: str | None,
     overall_ok: bool,
 ) -> None:
+    reported_value = "_(missing)_"
+    if reported:
+        reported_value = "_(present)_" if platform == "ios_native" else f"`{reported}`"
     lines = [
         "### test-bisect",
         "",
         f"- Platform: {platform_summary_label(platform)}",
         f"- Argent counter check: {'pass' if argent_ok else 'fail'} ({argent_detail})",
-        f"- Reported SHA: `{reported}`" if reported else "- Reported SHA: _(missing)_",
+        f"- Reported SHA: {reported_value}",
         f"- Result: {'pass' if overall_ok else 'fail'}",
         "",
     ]
@@ -720,20 +723,21 @@ def main() -> int:
     reported, reported_detail = read_reported_sha(culprit_path)
 
     sha_ok = False
+    sha_suffix = f": {reported}" if reported and platform != "ios_native" else ""
     if argent_only:
         if reported is None:
             print(reported_detail, file=sys.stderr)
         else:
-            print(f"reported SHA present: {reported}")
+            print(f"reported SHA present{sha_suffix}")
     elif not expected:
         print("TEST_BISECT_EXPECTED_SHA is not set", file=sys.stderr)
     elif reported is None:
         print(reported_detail, file=sys.stderr)
     elif reported != expected:
-        print(f"reported SHA {reported} does not match expected", file=sys.stderr)
+        print(f"reported SHA does not match expected{sha_suffix}", file=sys.stderr)
     else:
         sha_ok = True
-        print(f"reported SHA matches: {reported}")
+        print(f"reported SHA matches{sha_suffix}")
 
     if not argent_ok:
         print(f"Argent trace check failed: {argent_detail}", file=sys.stderr)
@@ -764,7 +768,7 @@ def main() -> int:
             overall_ok=overall_ok,
             argent_ok=argent_ok,
             argent_detail=argent_detail,
-            reported=reported,
+            reported=None if platform == "ios_native" else reported,
             sha_ok=sha_ok,
         )
     return 0 if overall_ok else 1
