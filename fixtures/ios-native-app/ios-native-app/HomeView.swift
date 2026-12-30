@@ -40,7 +40,7 @@ struct HomeView: View {
                 depthSection
                 activitySection
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 18)
             .padding(.vertical, 24)
         }
         .accessibilityElement(children: .contain)
