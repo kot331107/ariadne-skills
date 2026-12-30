@@ -2,7 +2,7 @@
 name: search-first-bad-commit
 description: Find the commit that introduced a UI regression in a mobile app (React Native, Expo, Kotlin Multiplatform, or native iOS/Android) on an iOS simulator or Android emulator. Builds and tests older commits with Argent until one is good, then runs git bisect to pin down the first bad commit. Use when asked which commit broke something in the app, to bisect a UI regression, or to find the first bad commit.
 metadata:
-  version: "0.2.1"
+  version: "0.2.3"
 ---
 
 # search-first-bad-commit

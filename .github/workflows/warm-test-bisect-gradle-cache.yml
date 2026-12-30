@@ -5,7 +5,8 @@ name: warm-test-bisect-gradle-cache
 # runs would save under the tag ref and would not be visible to test-bisect.
 # After moving fixture/*/bad-tip (or changing Gradle-relevant fixture deps without
 # a matching main path push), run this workflow via Actions → workflow_dispatch
-# on main. Keep matrix.gradle_cache_dependency_path identical to test-bisect.yml.
+# on main. Keep matrix.gradle_cache_dependency_path identical to the Expo,
+# Android native, and KMP gradle_cache_dependency_path inputs in test-bisect.yml.
 
 on:
   push:
@@ -39,7 +40,7 @@ jobs:
             label: Expo Development Build
             bad_tip: fixture/expo-app/bad-tip
             needs_yarn: true
-            # Must match test-bisect.yml (checkout path: fixture/).
+            # Must match test-bisect.yml Expo gradle_cache_dependency_path (checkout path: fixture/).
             gradle_cache_dependency_path: |
               fixture/fixtures/expo-app/package.json
               fixture/fixtures/expo-app/yarn.lock
