@@ -38,7 +38,7 @@ Nothing beyond the device file's *Pick and boot*.
 ## Per commit: what to redo
 
 1. **Dependencies:** nothing separate; Gradle (and Xcode on iOS) resolve during the build.
-2. **Rebuild:** always, unless every file changed since `last_build` can't affect the selected app (docs, tests, CI config, the other platform's host). Shared Kotlin (the shared module, often `shared/` or `composeApp/`) and the selected host always require a rebuild. **When unsure, rebuild.** No rebuild → the installed binary is reused.
+2. **Rebuild:** always, unless every file changed since `last_build` can't affect the selected app (docs, tests, CI config, the other platform's host). Shared Kotlin (the shared module, often `shared/` or `composeApp/`) and the selected host always require a rebuild. **When unsure, rebuild.** During confirmation (`phase: confirm`), always rebuild the selected host, even when that diff is empty. No rebuild → the installed binary is reused.
 
 ## Build and install
 
@@ -48,6 +48,8 @@ Run the **platform**-appropriate command from *Values to resolve* as `SKILL.md` 
 - **iOS:** keep `<run_dir>/dd` between commits for incremental Xcode builds; the embed script still runs Gradle for the shared module when inputs change.
 
 ## Before Confirm
+
+Always rebuild the selected host after this cleanup, even if Step B would skip because the diff against `last_build` is empty.
 
 - **Android:** `./gradlew clean` at `<app_root>` (same JDK) before each of the two confirm builds.
 - **iOS:** `rm -rf <run_dir>/dd` before each confirm build.
