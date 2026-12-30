@@ -73,6 +73,12 @@ class ParseIncrementTargetsTests(unittest.TestCase):
         self.assertEqual(len(targets), 1)
         self.assertTrue(targets[0].contains(0.5, 0.825))
 
+    def test_ios_accessibility_button_at_point(self) -> None:
+        blob = 'AXButton "Depth increment" @(0.5,0.663)'
+        targets = verify.parse_increment_targets(blob)
+        self.assertEqual(len(targets), 1)
+        self.assertTrue(targets[0].contains(0.5, 0.663))
+
     def test_compose_view_at_point(self) -> None:
         """Argent Compose trees emit View, not Button, for contentDescription."""
         blob = "\n".join(

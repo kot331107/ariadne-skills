@@ -72,6 +72,7 @@ SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 # Exact quoted accessibility label only — not Activity copy that merely mentions the phrase.
 # Legacy: button "Depth increment" (x,y,w,h) tap=(tx,ty)
 # android-devtools: Button "Depth increment" [clickable] @(tx,ty)
+# iOS accessibility: AXButton "Depth increment" @(tx,ty)
 # Compose (Argent): View "Depth increment" @(tx,ty) — not the combined parent
 #   View "Depth increment / 0 / Depth value / …" label.
 ELEMENT_LINE_RE = re.compile(
@@ -79,7 +80,7 @@ ELEMENT_LINE_RE = re.compile(
 )
 # @(x,y) hit targets must be the control whose accessibility label is exactly the quote.
 AT_LABEL_RE = re.compile(
-    rf'(?i)\b(?:Button|button|View|view)\s+"{re.escape(INCREMENT_LABEL)}"(?:\s|\[|\(|@|$)'
+    rf'(?i)\b(?:AXButton|Button|View)\s+"{re.escape(INCREMENT_LABEL)}"(?:\s|\[|\(|@|$)'
 )
 FRAME_RE = re.compile(
     r"\((?P<x>-?\d+(?:\.\d+)?),(?P<y>-?\d+(?:\.\d+)?),"
