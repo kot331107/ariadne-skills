@@ -25,7 +25,7 @@ private let activity: [ActivityItem] = [
     ActivityItem(id: "2", title: "Simulator check", body: "Confirm the SwiftUI home screen renders on the iOS simulator."),
     ActivityItem(id: "3", title: "Argent flow", body: "Tap shortcuts and Depth increment to exercise gestures."),
     ActivityItem(id: "4", title: "Depth checks", body: "Use Depth increment when validating interaction flows."),
-    ActivityItem(id: "5", title: "Shortcut taps", body: "Select Inbox or Calendar to confirm tile selection state."),
+    ActivityItem(id: "5", title: "Shortcut taps", body: "Select Inbox or Calendar to check shortcut selection."),
 ]
 
 struct HomeView: View {
