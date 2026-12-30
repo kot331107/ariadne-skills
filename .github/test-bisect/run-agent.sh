@@ -15,11 +15,14 @@ export PATH="${HOME}/.local/bin:${HOME}/.cursor/bin:${PATH}"
 mkdir -p "$(dirname "$CULPRIT_FILE")" "$(dirname "$TRACE_FILE")"
 rm -f "$CULPRIT_FILE"
 
-# Emulator UI setup
-adb wait-for-device
-adb shell settings put global window_animation_scale 0 || true
-adb shell settings put global transition_animation_scale 0 || true
-adb shell settings put global animator_duration_scale 0 || true
+# Device UI setup. Android emulator jobs wait for adb; iOS jobs boot a simulator first.
+DEVICE_PLATFORM="${DEVICE_PLATFORM:-android}"
+if [[ "${DEVICE_PLATFORM}" != "ios" ]]; then
+  adb wait-for-device
+  adb shell settings put global window_animation_scale 0 || true
+  adb shell settings put global transition_animation_scale 0 || true
+  adb shell settings put global animator_duration_scale 0 || true
+fi
 
 # Cursor CLI + Argent MCP (user-level, outside both checkouts)
 mkdir -p "${HOME}/.cursor/skills"
@@ -38,7 +41,7 @@ cat > "${HOME}/.cursor/mcp.json" <<'EOF'
 }
 EOF
 
-PROMPT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/test-bisect-prompt.XXXXXX.md")"
+PROMPT_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/test-bisect-prompt.XXXXXX")"
 export SKILL_DIR FIXTURE_ROOT CULPRIT_FILE
 python3 - "$PROMPT_TEMPLATE" "$PROMPT_FILE" <<'PY'
 import os

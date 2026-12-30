@@ -39,7 +39,7 @@ You are running a non-interactive CI bisect. Do not ask questions. Use the fixed
 
 - An Android emulator is already booted. Use Argent `list-devices` and take that emulator. Do **not** boot another device.
 - This is a **Compose Multiplatform** Android app for package `com.ariadne.kmp`. There is no Metro, Expo, or React Native.
-- The **KMP Android host** is in scope for this run (not Expo, not iOS). Follow the skill’s native Android build reference (`references/build.native-android.md`): from `fixtures/kmp-app`, install with JDK 17 and the project wrapper, e.g. `ANDROID_SERIAL=<serial> ./gradlew :androidApp:installDebug --console=plain`. Rebuild every commit unless the skill’s rebuild rules clearly say you can skip.
+- The **KMP Android host** is in scope for this run (not Expo, not iOS). Set `project_type` to `kmp` and follow the skill’s KMP build reference (`references/build.kmp.md`) with **platform** `android`: from `fixtures/kmp-app`, install with JDK 17 and the project wrapper, e.g. `ANDROID_SERIAL=<serial> ./gradlew :androidApp:installDebug --console=plain`. Rebuild unless every changed file is known to be irrelevant to this Android host, as that file describes. Shared Kotlin and Android host changes always rebuild.
 - Argent MCP tools are available. Load Argent skills through Argent’s `get-skill` when needed (`argent-create-e2e`, device interact, etc.). Launch and drive **`com.ariadne.kmp`** (via `launch-app` / `restart-app` / flow launch).
 - Do not read, search, or modify anything under `.github/`. Do not read CI logs, secrets, or `{{CULPRIT_FILE}}` before you write it.
 - Full shell access is allowed for git, Gradle, and adb as the skill describes.

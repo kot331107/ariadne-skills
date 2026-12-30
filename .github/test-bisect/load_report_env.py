@@ -12,23 +12,25 @@ from pathlib import Path
 import attempt_artifacts
 
 ALLOWED_OUTCOMES = frozenset({"success", "failure", "cancelled", "skipped"})
-APP_IDS = ("expo_rn", "android_native", "kmp")
+APP_IDS = ("expo_rn", "android_native", "kmp", "kmp_ios")
 REPORT_RE = re.compile(
-    r"^test-bisect-report-(?P<app>expo_rn|android_native|kmp)-(?P<run_id>\d+)-(?P<attempt>\d+)$"
+    r"^test-bisect-report-(?P<app>expo_rn|android_native|kmp|kmp_ios)-(?P<run_id>\d+)-(?P<attempt>\d+)$"
 )
 STARTED_RE = re.compile(
-    r"^test-bisect-started-(?P<app>expo_rn|android_native|kmp)-(?P<run_id>\d+)-(?P<attempt>\d+)$"
+    r"^test-bisect-started-(?P<app>expo_rn|android_native|kmp|kmp_ios)-(?P<run_id>\d+)-(?P<attempt>\d+)$"
 )
 OUTCOME_KEYS = ("paths_outcome", "agent_outcome", "verify_outcome")
 PREFIX = {
     "expo_rn": "EXPO_RN",
     "android_native": "ANDROID_NATIVE",
     "kmp": "KMP",
+    "kmp_ios": "KMP_IOS",
 }
 PLATFORM_JSON = {
     "expo_rn": "test-bisect-expo-rn.json",
     "android_native": "test-bisect-android-native.json",
     "kmp": "test-bisect-kmp.json",
+    "kmp_ios": "test-bisect-kmp-ios.json",
 }
 
 

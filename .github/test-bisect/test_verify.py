@@ -395,14 +395,16 @@ class PublishStatusMatrixTests(unittest.TestCase):
         self.assertIn("Expo/RN", labels)
         self.assertIn("Android native", labels)
         self.assertIn("KMP", labels)
+        self.assertIn("KMP iOS", labels)
         matrix = publish_status.build_status_matrix(
             android_native="pass",
             expo_rn="fail",
             kmp="pass",
+            kmp_ios="pass",
         )
         self.assertEqual(
             matrix,
-            "Android native 🟢 · Expo/RN 🔴 · KMP 🟢",
+            "Android native 🟢 · Expo/RN 🔴 · KMP 🟢 · KMP iOS 🟢",
         )
         self.assertNotIn("Expo Go", matrix)
         self.assertNotIn("argent", matrix.lower())
@@ -412,10 +414,11 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="skipped",
             expo_rn="pass",
             kmp="skipped",
+            kmp_ios="skipped",
         )
         self.assertEqual(
             matrix,
-            "Android native ⚪ · Expo/RN 🟢 · KMP ⚪",
+            "Android native ⚪ · Expo/RN 🟢 · KMP ⚪ · KMP iOS ⚪",
         )
 
     def test_pending_uses_yellow_circle(self) -> None:
@@ -423,6 +426,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="pending",
             expo_rn="pending",
             kmp="pending",
+            kmp_ios="pending",
         )
         self.assertIn("🟡", matrix)
         self.assertIn("Android native", matrix)
@@ -430,6 +434,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="pending",
             expo_rn="pending",
             kmp="pending",
+            kmp_ios="pending",
         )
         self.assertIn("#bf8700", svg)
         self.assertIn("Android native", svg)
@@ -440,6 +445,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="pass",
             expo_rn="error",
             kmp="pass",
+            kmp_ios="pass",
             run_url="https://example.test/run/1",
         )
         self.assertIn("#2da44e", svg)
@@ -454,6 +460,7 @@ class PublishStatusMatrixTests(unittest.TestCase):
             android_native="pass",
             expo_rn="fail",
             kmp="pass",
+            kmp_ios="pass",
         )
         label_gap = 6.0
         radius = 6.0
@@ -462,8 +469,8 @@ class PublishStatusMatrixTests(unittest.TestCase):
             svg,
         )
         circles = re.findall(r'<circle cx="([0-9.]+)" cy="11" r="6"', svg)
-        self.assertEqual(len(texts), 3)
-        self.assertEqual(len(circles), 3)
+        self.assertEqual(len(texts), 4)
+        self.assertEqual(len(circles), 4)
         for (text_x, _label), circle_x in zip(texts, circles, strict=True):
             gap = float(circle_x) - radius - float(text_x)
             self.assertAlmostEqual(gap, label_gap, places=1)
@@ -775,6 +782,24 @@ class LoadReportEnvTests(unittest.TestCase):
                 json.dumps({"platform": "kmp", "status": "pass"}),
                 encoding="utf-8",
             )
+            kmp_ios = root / f"test-bisect-report-kmp_ios-{run_id}-1"
+            kmp_ios.mkdir()
+            (root / f"test-bisect-started-kmp_ios-{run_id}-1").mkdir()
+            (kmp_ios / "outcomes-kmp_ios.json").write_text(
+                json.dumps(
+                    {
+                        "paths_outcome": "success",
+                        "agent_outcome": "success",
+                        "verify_outcome": "success",
+                        "source_agent_attempt": 1,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (kmp_ios / "test-bisect-kmp-ios.json").write_text(
+                json.dumps({"platform": "kmp_ios", "status": "pass"}),
+                encoding="utf-8",
+            )
 
             github_env = root / "github.env"
             os.environ["REPORT_ROOT"] = str(root)
@@ -797,12 +822,19 @@ class LoadReportEnvTests(unittest.TestCase):
             self.assertIn("AGENT_OUTCOME_ANDROID_NATIVE=", text)
             self.assertIn("VERIFY_OUTCOME_ANDROID_NATIVE=failure", text)
             self.assertIn("VERIFY_OUTCOME_KMP=success", text)
+            self.assertIn("VERIFY_OUTCOME_KMP_IOS=success", text)
             selected = root / "selected" / "test-bisect-expo-rn.json"
             self.assertTrue(selected.is_file())
             kmp_selected = root / "selected" / "test-bisect-kmp.json"
             self.assertTrue(kmp_selected.is_file())
             self.assertEqual(
                 json.loads(kmp_selected.read_text(encoding="utf-8"))["status"],
+                "pass",
+            )
+            kmp_ios_selected = root / "selected" / "test-bisect-kmp-ios.json"
+            self.assertTrue(kmp_ios_selected.is_file())
+            self.assertEqual(
+                json.loads(kmp_ios_selected.read_text(encoding="utf-8"))["status"],
                 "pass",
             )
 
@@ -1020,6 +1052,10 @@ class VerifySummaryLabelTests(unittest.TestCase):
         self.assertEqual(
             verify.platform_summary_label("kmp"),
             "KMP on Android",
+        )
+        self.assertEqual(
+            verify.platform_summary_label("kmp_ios"),
+            "KMP on iOS",
         )
 
     def test_write_summary_uses_platform(self) -> None:

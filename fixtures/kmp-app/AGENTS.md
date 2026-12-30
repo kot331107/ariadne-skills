@@ -1,6 +1,8 @@
 # kmp-app
 
-Minimal Compose Multiplatform fixture used by the search-first-bad-commit KMP cell (Android in CI).
+Minimal Compose Multiplatform fixture used by the search-first-bad-commit KMP cells (Android emulator and iOS simulator). Both cells use the same shared Home screen and the same pinned good-bound / bad-tip history.
+
+For `search-first-bad-commit`, use skill `references/build.kmp.md` with **platform** `android` or `ios`. Rebuild unless every changed file is known to be irrelevant to the selected host. Shared Kotlin and the selected host always rebuild.
 
 ## Build / install (Android)
 

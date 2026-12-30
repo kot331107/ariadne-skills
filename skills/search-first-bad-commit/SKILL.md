@@ -1,15 +1,15 @@
 ---
 name: search-first-bad-commit
-description: Find the commit that introduced a UI regression in a mobile app (React Native, Expo, or native iOS/Android) on an iOS simulator or Android emulator. Builds and tests older commits with Argent until one is good, then runs git bisect to pin down the first bad commit. Use when asked which commit broke something in the app, to bisect a UI regression, or to find the first bad commit.
+description: Find the commit that introduced a UI regression in a mobile app (React Native, Expo, Kotlin Multiplatform, or native iOS/Android) on an iOS simulator or Android emulator. Builds and tests older commits with Argent until one is good, then runs git bisect to pin down the first bad commit. Use when asked which commit broke something in the app, to bisect a UI regression, or to find the first bad commit.
 metadata:
-  version: "0.1.0"
+  version: "0.2.1"
 ---
 
 # search-first-bad-commit
 
 Find the first commit that introduced a UI regression. Argent drives the device. At each candidate commit the app is rebuilt only when needed, a recorded repro flow is replayed, and the result is judged against the user's criteria. Once a good commit is found, `git bisect` narrows it down.
 
-**Scope:** React Native / Expo apps and native iOS / Android apps, on an iOS simulator or Android emulator. Not physical devices, other cross-platform frameworks, or other Argent targets. Shell snippets assume a macOS/Linux host. Needs git ≥ 2.29 (`git bisect --first-parent`), and an interactive session: the skill asks the user questions, so one-shot modes like `codex exec` won't work.
+**Scope:** React Native / Expo apps, Kotlin Multiplatform (Compose) apps with shared Kotlin and per-platform hosts, and native iOS / Android apps, on an iOS simulator or Android emulator. Not physical devices, other cross-platform frameworks, or other Argent targets. Shell snippets assume a macOS/Linux host (iOS builds need macOS). Needs git ≥ 2.29 (`git bisect --first-parent`), and an interactive session: the skill asks the user questions, so one-shot modes like `codex exec` won't work.
 
 ## How this skill is split
 
@@ -18,6 +18,7 @@ This file is the same for every project. Everything specific to a project type o
 | Project type | Build file |
 |---|---|
 | React Native / Expo | `references/build.react-native.md` |
+| Kotlin Multiplatform (Compose) | `references/build.kmp.md` |
 | Native iOS | `references/build.native-ios.md` |
 | Native Android | `references/build.native-android.md` |
 | Native app with some React Native screens | the native build file for the platform, plus the Metro parts of `build.react-native.md` |
@@ -86,7 +87,7 @@ run_dir:             # /tmp/bisect/<session-id>-XXXXXX/; every file the run writ
 repo_root:           # absolute path of the repo under test (the user's checkout)
 worktree:            # absolute path of the run's own checkout (workspace = worktree); empty for in-place
 inputs:              # platform, app, criteria, home_screen_element, app_state, workspace, runs_per_commit, max_steps
-project_type:        # react-native | native-ios | native-android | native + react-native
+project_type:        # react-native | kmp | native-ios | native-android | native + react-native
 build_file:          # <run_dir>/skill/references/build.<…>.md
 device_file:         # <run_dir>/skill/references/device.<platform>.md
 original_branch:     # "HEAD" if the run started detached
@@ -124,7 +125,7 @@ git status --porcelain
 If non-empty, stop and ask the user to commit or stash first (`git stash -u`). If they stash, record its hash (`git rev-parse stash@{0}`) as `user_stash`: the run's own stashes would push it down the list.
 
 ### 2. Work out the project type
-Decide from the repo itself which row of the build-file table applies: for example, a `react-native` dependency means React Native / Expo; an Xcode project or a Gradle app module without one means native. **If you're not sure, ask the user.** Record `project_type`, `build_file` and `device_file` (from **platform**), then read those two files.
+Decide from the repo itself which row of the build-file table applies: for example, a `react-native` dependency means React Native / Expo; `kotlin("multiplatform")` (or an equivalent KMP plugin) with shared Kotlin source sets (`commonMain` and platform sets such as `androidMain` / `iosMain`) and a host for the selected **platform** means Kotlin Multiplatform — set `project_type` to `kmp`, use `build.kmp.md`, and let **platform** choose Android vs iOS inside that file. Shared code may live in `shared`, in `composeApp` (which can also be the Android host), or under another name the project uses; resolve the Android Gradle module or iOS Xcode host from that project's Gradle or Xcode configuration. An Xcode-only or single-platform Gradle app without shared Kotlin means native. **If you're not sure, ask the user.** Record `project_type`, `build_file` and `device_file` (from **platform**), then read those two files.
 
 ### 3. Resolve the project profile
 Read **`references/project-profile.md`** and resolve every value in the build file's *Values to resolve* section from the project itself, falling back to the build file's defaults only where the project says nothing. Write them, and the files each came from, to `profile`, with `resolved_at` = the current commit.
